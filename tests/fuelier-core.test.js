@@ -403,7 +403,8 @@ test('fetchPublicIpLocation queries geojs.io first and falls back to ipwho.is on
     const primaryCalls = [];
     const geoJsMock = async (url) => {
         primaryCalls.push(url);
-        if (url.includes('geojs.io')) {
+        const hostname = new URL(url).hostname;
+        if (hostname === 'get.geojs.io') {
             return {
                 ok: true,
                 status: 200,
@@ -433,10 +434,11 @@ test('fetchPublicIpLocation queries geojs.io first and falls back to ipwho.is on
     });
 
     const fallbackMock = async (url) => {
-        if (url.includes('geojs.io')) {
+        const hostname = new URL(url).hostname;
+        if (hostname === 'get.geojs.io') {
             return { ok: false, status: 503, async json() { return {}; } };
         }
-        if (url.includes('ipwho.is')) {
+        if (hostname === 'ipwho.is') {
             return {
                 ok: true,
                 status: 200,
