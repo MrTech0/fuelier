@@ -1,709 +1,942 @@
-document.addEventListener('DOMContentLoaded', () => {
-    const btnLocation = document.getElementById('btn-location');
-    const statusMessage = document.getElementById('status-message');
-    const resultsContainer = document.getElementById('results');
-    const filtersSection = document.getElementById('filters');
+(function (root, factory) {
+    const core = typeof module === 'object' && module.exports
+        ? require('./fuelier-core.js')
+        : root.FuelierCore;
 
-    // Elementos de filtro
-    const fuelTypeSelect = document.getElementById('fuel-type');
-    const maxDistanceInput = document.getElementById('max-distance');
-    const maxPriceInput = document.getElementById('max-price');
-    const sortBySelect = document.getElementById('sort-by');
+    const api = factory(core);
+    if (typeof module === 'object' && module.exports) {
+        module.exports = api;
+    } else {
+        root.FuelierApp = api;
+        if (typeof document !== 'undefined') {
+            document.addEventListener('DOMContentLoaded', () => api.initFuelierApp());
+        }
+    }
+}(typeof globalThis !== 'undefined' ? globalThis : this, function (Core) {
+    'use strict';
 
-    // Elementos de cabecera de resultados y vista
-    const resultsHeader = document.getElementById('results-header');
-    const resultsCount = document.getElementById('results-count');
-    const btnViewGrid = document.getElementById('btn-view-grid');
-    const btnViewList = document.getElementById('btn-view-list');
+    const DEFAULT_RESULTS_LIMIT = 30;
+    const SELECT_OPTION_ICONS = {
+        all: '⛽',
+        gasolina: '🟢',
+        diesel: '🟡'
+    };
 
-    // Botones del selector de idioma
-    const btnLangEs = document.getElementById('btn-lang-es');
-    const btnLangEn = document.getElementById('btn-lang-en');
-    
-    // Detectar si se carga desde un móvil para inicializar en lista o cuadrícula
-    const mediaQuery = window.matchMedia('(max-width: 768px)');
-    let currentView = mediaQuery.matches ? 'list' : 'grid';
-
-    // i18n translations dictionary
     const translations = {
         es: {
-            subtitle: "Encuentra tu gasolinera ideal",
-            "btn-location": "📍 Buscar cerca de mi ubicación",
-            "label-fuel": "⛽ Combustible:",
-            "label-distance": "📏 Distancia máxima (km):",
-            "label-price": "💶 Precio máximo (€/l):",
-            "label-sort": "↕️ Ordenar por:",
-            "fuel-all": "Cualquiera",
-            "fuel-gasolina": "Gasolina 95",
-            "fuel-diesel": "Diésel",
-            "sort-price-asc": "💶 Precio: más baratas primero",
-            "sort-price-desc": "💶 Precio: más caras primero",
-            "sort-distance-asc": "📏 Distancia: más cercanas primero",
-            "sort-distance-desc": "📏 Distancia: más lejanas primero",
-            "btn-view-grid": "⊞ Cuadrícula",
-            "btn-view-list": "☰ Lista",
-            
-            // Textos dinámicos en JS
-            viewGridTitle: "Vista cuadrícula",
-            viewListTitle: "Vista lista",
-            statusNoGeolocation: "❌ Tu navegador no soporta la geolocalización.",
-            statusGettingLocation: "📍 Obteniendo tu ubicación...",
-            statusStartingDownload: "📡 Iniciando descarga de gasolineras...",
-            statusDownloading: (percent, loadedMB, totalMB) => totalMB > 0 
+            pageTitle: 'Fuelier — Encuentra tu gasolinera ideal',
+            subtitle: 'Encuentra tu gasolinera ideal',
+            'btn-location': '📍 Buscar cerca de mi ubicación',
+            filtersAriaLabel: 'Filtros de búsqueda',
+            langSwitcherAriaLabel: 'Idioma',
+            viewToggleAriaLabel: 'Vista de resultados',
+            downloadProgressAriaLabel: 'Progreso de descarga',
+            'label-fuel': '⛽ Combustible:',
+            'label-distance': '📏 Distancia máxima (km):',
+            'label-price': '💶 Precio máximo (€/l):',
+            'label-sort': '↕️ Ordenar por:',
+            'fuel-all': 'Cualquiera',
+            'fuel-gasolina': 'Gasolina 95',
+            'fuel-diesel': 'Diésel',
+            'sort-price-asc': '💶 Precio: más baratas primero',
+            'sort-price-desc': '💶 Precio: más caras primero',
+            'sort-distance-asc': '📏 Distancia: más cercanas primero',
+            'sort-distance-desc': '📏 Distancia: más lejanas primero',
+            'btn-view-grid': '⊞ Cuadrícula',
+            'btn-view-list': '☰ Lista',
+            viewGridTitle: 'Vista cuadrícula',
+            viewListTitle: 'Vista lista',
+            statusNoGeolocation: '❌ Tu navegador no soporta la geolocalización.',
+            statusGettingLocation: '📍 Obteniendo tu ubicación...',
+            statusStartingDownload: '📡 Iniciando descarga de gasolineras...',
+            statusFallbackDownload: '⚠️ El servicio en tiempo real no devolvió datos; consultando último histórico oficial...',
+            statusDownloading: (percent, loadedMB, totalMB) => totalMB > 0
                 ? `📡 Descargando datos: ${percent}% (${loadedMB} MB de ${totalMB} MB)...`
                 : `📡 Descargando datos: ${loadedMB} MB descargados...`,
-            statusProcessing: "⚙️ Procesando e interpretando datos descargados...",
-            statusCalculating: "⚙️ Procesando coordenadas y calculando en kilómetros...",
-            statusSuccess: "✅ Resultados actualizados. Puedes usar los filtros.",
-            statusError: "❌ No se pudieron cargar los datos.",
-            statusGeoError: "❌ Error al obtener ubicación. Verifica los permisos de tu navegador.",
-            noStationsFound: "No se han encontrado gasolineras con estos filtros.",
-            stationsFound: (count) => `Se han encontrado ${count} gasolineras`,
-            notAvailable: "No disponible",
-            kilometers: "kilómetros",
-            navGoogleMaps: "Navegar con Google Maps",
-            navWaze: "Navegar con Waze",
-            navAppleMaps: "Navegar con Apple Maps",
-            gasolina95Label: "Gasolina 95:",
-            dieselLabel: "Diésel:"
+            statusProcessing: '⚙️ Procesando e interpretando datos descargados...',
+            statusCalculating: '⚙️ Procesando coordenadas y calculando distancias...',
+            statusSuccess: '✅ Resultados actualizados. Puedes usar los filtros.',
+            statusSuccessHistorical: (dateLabel) => dateLabel
+                ? `⚠️ Servicio en vivo sin datos; mostrando último histórico oficial (${dateLabel}).`
+                : '⚠️ Servicio en vivo sin datos; mostrando último histórico oficial.',
+            statusError: '❌ No se pudieron cargar los datos. Comprueba tu conexión o inténtalo de nuevo más tarde.',
+            statusErrorTimeout: '⏱️ La consulta al Ministerio tardó demasiado. Inténtalo de nuevo.',
+            statusErrorEmpty: '⚠️ La API del Ministerio no devolvió gasolineras disponibles en este momento.',
+            statusErrorInvalid: '❌ Los datos recibidos del servicio oficial no tienen el formato esperado.',
+            statusGeoError: '❌ Error al obtener tu ubicación.',
+            statusGeoDenied: '❌ Permiso de ubicación denegado. Habilita la ubicación en tu navegador e inténtalo de nuevo.',
+            statusGeoUnavailable: '❌ No se pudo determinar tu ubicación actual.',
+            statusGeoTimeout: '⏱️ Tiempo de espera agotado al obtener tu ubicación. Inténtalo de nuevo.',
+            noStationsFound: 'No se han encontrado gasolineras con estos filtros.',
+            notAvailable: 'No disponible',
+            unknownStation: 'Estación sin rótulo',
+            kilometers: 'kilómetros',
+            navGoogleMaps: 'Navegar con Google Maps',
+            navWaze: 'Navegar con Waze',
+            navAppleMaps: 'Navegar con Apple Maps',
+            gasolina95Label: 'Gasolina 95:',
+            dieselLabel: 'Diésel:'
         },
         en: {
-            subtitle: "Find your ideal gas station",
-            "btn-location": "📍 Find near my location",
-            "label-fuel": "⛽ Fuel Type:",
-            "label-distance": "📏 Max Distance (km):",
-            "label-price": "💶 Max Price (€/l):",
-            "label-sort": "↕️ Sort by:",
-            "fuel-all": "Any",
-            "fuel-gasolina": "Gasoline 95",
-            "fuel-diesel": "Diesel",
-            "sort-price-asc": "💶 Price: cheapest first",
-            "sort-price-desc": "💶 Price: most expensive first",
-            "sort-distance-asc": "📏 Distance: closest first",
-            "sort-distance-desc": "📏 Distance: farthest first",
-            "btn-view-grid": "⊞ Grid",
-            "btn-view-list": "☰ List",
-            
-            // Dynamic JS texts
-            viewGridTitle: "Grid view",
-            viewListTitle: "List view",
-            statusNoGeolocation: "❌ Your browser does not support geolocation.",
-            statusGettingLocation: "📍 Obtaining your location...",
-            statusStartingDownload: "📡 Starting download of gas stations...",
-            statusDownloading: (percent, loadedMB, totalMB) => totalMB > 0 
+            pageTitle: 'Fuelier — Find your ideal gas station',
+            subtitle: 'Find your ideal gas station',
+            'btn-location': '📍 Find near my location',
+            filtersAriaLabel: 'Search filters',
+            langSwitcherAriaLabel: 'Language',
+            viewToggleAriaLabel: 'Results layout',
+            downloadProgressAriaLabel: 'Download progress',
+            'label-fuel': '⛽ Fuel Type:',
+            'label-distance': '📏 Max Distance (km):',
+            'label-price': '💶 Max Price (€/l):',
+            'label-sort': '↕️ Sort by:',
+            'fuel-all': 'Any',
+            'fuel-gasolina': 'Gasoline 95',
+            'fuel-diesel': 'Diesel',
+            'sort-price-asc': '💶 Price: cheapest first',
+            'sort-price-desc': '💶 Price: most expensive first',
+            'sort-distance-asc': '📏 Distance: closest first',
+            'sort-distance-desc': '📏 Distance: farthest first',
+            'btn-view-grid': '⊞ Grid',
+            'btn-view-list': '☰ List',
+            viewGridTitle: 'Grid view',
+            viewListTitle: 'List view',
+            statusNoGeolocation: '❌ Your browser does not support geolocation.',
+            statusGettingLocation: '📍 Obtaining your location...',
+            statusStartingDownload: '📡 Starting download of gas stations...',
+            statusFallbackDownload: '⚠️ Live feed unavailable; loading latest official historical snapshot...',
+            statusDownloading: (percent, loadedMB, totalMB) => totalMB > 0
                 ? `📡 Downloading data: ${percent}% (${loadedMB} MB of ${totalMB} MB)...`
                 : `📡 Downloading data: ${loadedMB} MB downloaded...`,
-            statusProcessing: "⚙️ Processing and parsing downloaded data...",
-            statusCalculating: "⚙️ Processing coordinates and calculating in kilometers...",
-            statusSuccess: "✅ Results updated. You can use the filters.",
-            statusError: "❌ Could not load the data.",
-            statusGeoError: "❌ Error obtaining location. Please check browser permissions.",
-            noStationsFound: "No gas stations found with these filters.",
-            stationsFound: (count) => `Found ${count} gas stations`,
-            notAvailable: "Not available",
-            kilometers: "kilometers",
-            navGoogleMaps: "Navigate with Google Maps",
-            navWaze: "Navigate with Waze",
-            navAppleMaps: "Navigate with Apple Maps",
-            gasolina95Label: "Gasoline 95:",
-            dieselLabel: "Diesel:"
+            statusProcessing: '⚙️ Processing and parsing downloaded data...',
+            statusCalculating: '⚙️ Processing coordinates and calculating distances...',
+            statusSuccess: '✅ Results updated. You can use the filters.',
+            statusSuccessHistorical: (dateLabel) => dateLabel
+                ? `⚠️ Live feed returned no stations; showing latest official snapshot (${dateLabel}).`
+                : '⚠️ Live feed returned no stations; showing latest official snapshot.',
+            statusError: '❌ Could not load the data. Check your connection or try again later.',
+            statusErrorTimeout: '⏱️ The Ministry API request timed out. Please try again.',
+            statusErrorEmpty: '⚠️ The Ministry API returned no available gas stations right now.',
+            statusErrorInvalid: '❌ The data returned by the official service had an unexpected format.',
+            statusGeoError: '❌ Error obtaining your location.',
+            statusGeoDenied: '❌ Location permission denied. Enable location access in your browser and try again.',
+            statusGeoUnavailable: '❌ Your current location could not be determined.',
+            statusGeoTimeout: '⏱️ Location request timed out. Please try again.',
+            noStationsFound: 'No gas stations found with these filters.',
+            notAvailable: 'Not available',
+            unknownStation: 'Unnamed station',
+            kilometers: 'kilometers',
+            navGoogleMaps: 'Navigate with Google Maps',
+            navWaze: 'Navigate with Waze',
+            navAppleMaps: 'Navigate with Apple Maps',
+            gasolina95Label: 'Gasoline 95:',
+            dieselLabel: 'Diesel:'
         }
     };
 
-    let currentLang = getPreferredLanguage();
-
-    function getPreferredLanguage() {
-        const savedLang = localStorage.getItem('fuelier-language');
-        if (savedLang) return savedLang;
-
-        // Autodetectar el idioma del dispositivo del usuario
-        const browserLang = navigator.language || navigator.userLanguage || 'es';
-        if (browserLang.toLowerCase().startsWith('en')) {
-            return 'en';
-        }
-        return 'es';
+    /**
+     * Maps GeolocationPositionError codes to localized status message keys.
+     */
+    function classifyGeolocationError(error) {
+        if (!error || typeof error.code !== 'number') return 'statusGeoError';
+        if (error.code === 1) return 'statusGeoDenied';
+        if (error.code === 2) return 'statusGeoUnavailable';
+        if (error.code === 3) return 'statusGeoTimeout';
+        return 'statusGeoError';
     }
 
-    function setLanguage(lang) {
-        currentLang = lang;
-        localStorage.setItem('fuelier-language', lang);
-
-        // Actualizar botones de selección de idioma
-        if (btnLangEs && btnLangEn) {
-            btnLangEs.classList.toggle('active', lang === 'es');
-            btnLangEn.classList.toggle('active', lang === 'en');
-        }
-
-        // Traducir todos los elementos marcados con data-i18n
-        document.querySelectorAll('[data-i18n]').forEach(el => {
-            const key = el.getAttribute('data-i18n');
-            const translation = translations[lang][key];
-            if (translation) {
-                if (el.tagName === 'OPTION') {
-                    el.textContent = translation;
-                } else if (el.id === 'btn-location') {
-                    el.innerHTML = lang === 'es' ? '📍 Buscar cerca de mi ubicación' : '📍 Find near my location';
-                } else if (el.id === 'btn-view-grid') {
-                    el.innerHTML = lang === 'es' ? '⊞ Cuadrícula' : '⊞ Grid';
-                    el.title = translations[lang].viewGridTitle;
-                } else if (el.id === 'btn-view-list') {
-                    el.innerHTML = lang === 'es' ? '☰ Lista' : '☰ List';
-                    el.title = translations[lang].viewListTitle;
-                } else {
-                    el.innerHTML = translation;
-                }
+    /**
+     * Formats the results counter with proper singular/plural forms and truncation disclosure.
+     */
+    function formatResultsCountText(shownCount, totalCount, lang) {
+        if (lang === 'en') {
+            if (totalCount > shownCount) {
+                return `Showing ${shownCount} of ${totalCount} gas stations`;
             }
-        });
-
-        // Reconstruir selectores premium para reflejar la traducción
-        refreshCustomSelects();
-
-        // Si ya hay datos cargados, refrescar la visualización
-        if (allStations.length > 0) {
-            applyFilters();
-        }
-    }
-
-    function refreshCustomSelects() {
-        document.querySelectorAll('.custom-select-container').forEach(container => {
-            const select = container.querySelector('select');
-            if (select) {
-                select.classList.remove('hidden-select');
-                container.parentNode.insertBefore(select, container);
-            }
-            container.remove();
-        });
-        setupCustomSelects();
-    }
-
-    function updateViewForDevice() {
-        if (mediaQuery.matches) {
-            // En móvil, forzar vista lista y ocultar la cuadrícula
-            currentView = 'list';
-            if (resultsContainer) {
-                resultsContainer.className = 'results-list';
-            }
-            if (btnViewList && btnViewGrid) {
-                btnViewList.classList.add('active');
-                btnViewGrid.classList.remove('active');
-            }
-        } else {
-            // En escritorio, restaurar la vista según los botones activos
-            if (btnViewGrid && btnViewList) {
-                currentView = btnViewGrid.classList.contains('active') ? 'grid' : 'list';
-            } else {
-                currentView = 'grid';
-            }
-            if (resultsContainer) {
-                resultsContainer.className = currentView === 'grid' ? 'results-grid' : 'results-list';
-            }
-        }
-    }
-
-    // Inicializar la vista
-    updateViewForDevice();
-
-    // Escuchar cambios de tamaño de pantalla en tiempo real (comportamiento premium)
-    mediaQuery.addEventListener('change', updateViewForDevice);
-
-    const API_URL = 'https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/';
-    
-    let allStations = []; // Aquí guardaremos los datos descargados para filtrar en cliente
-
-    // Eventos
-    btnLocation.addEventListener('click', getUserLocation);
-    fuelTypeSelect.addEventListener('change', applyFilters);
-    maxDistanceInput.addEventListener('input', applyFilters);
-    maxPriceInput.addEventListener('input', applyFilters);
-    sortBySelect.addEventListener('change', applyFilters);
-
-    if (btnLangEs && btnLangEn) {
-        btnLangEs.addEventListener('click', () => setLanguage('es'));
-        btnLangEn.addEventListener('click', () => setLanguage('en'));
-    }
-
-    btnViewGrid.addEventListener('click', () => {
-        if (currentView === 'grid') return;
-        currentView = 'grid';
-        btnViewGrid.classList.add('active');
-        btnViewList.classList.remove('active');
-        resultsContainer.className = 'results-grid';
-    });
-
-    btnViewList.addEventListener('click', () => {
-        if (currentView === 'list') return;
-        currentView = 'list';
-        btnViewList.classList.add('active');
-        btnViewGrid.classList.remove('active');
-        resultsContainer.className = 'results-list';
-    });
-
-    function setStatus(message) {
-        statusMessage.textContent = message;
-    }
-
-    function getUserLocation() {
-        if (!navigator.geolocation) {
-            setStatus(translations[currentLang].statusNoGeolocation);
-            return;
+            return totalCount === 1
+                ? 'Found 1 gas station'
+                : `Found ${totalCount} gas stations`;
         }
 
-        btnLocation.disabled = true;
-        setStatus(translations[currentLang].statusGettingLocation);
+        if (totalCount > shownCount) {
+            return `Mostrando ${shownCount} de ${totalCount} gasolineras`;
+        }
+        return totalCount === 1
+            ? 'Se ha encontrado 1 gasolinera'
+            : `Se han encontrado ${totalCount} gasolineras`;
+    }
 
-        navigator.geolocation.getCurrentPosition(
-            (position) => {
-                const userLat = position.coords.latitude;
-                const userLon = position.coords.longitude;
-                fetchGasStations(userLat, userLon);
+    function createPriceListItem(doc, labelText, price, lang, unavailableLabel, highlighted) {
+        const li = doc.createElement('li');
+        li.className = 'price-item';
+
+        const labelSpan = doc.createElement('span');
+        labelSpan.className = 'price-label';
+        labelSpan.textContent = labelText;
+
+        const valueSpan = doc.createElement('span');
+        valueSpan.className = highlighted ? 'price-value price-value--highlighted' : 'price-value';
+        valueSpan.textContent = Core.formatStationPrice(price, lang, unavailableLabel);
+
+        li.append(labelSpan, ' ', valueSpan);
+        return li;
+    }
+
+    function createNavAnchor(doc, { href, className, title, iconSrc, iconAlt, onClick }) {
+        const anchor = doc.createElement('a');
+        anchor.className = `btn-nav ${className}`;
+        anchor.setAttribute('href', href);
+        anchor.setAttribute('target', '_blank');
+        anchor.setAttribute('rel', 'noopener noreferrer');
+        anchor.setAttribute('title', title);
+        anchor.setAttribute('aria-label', title);
+
+        const img = doc.createElement('img');
+        img.className = 'nav-icon';
+        img.setAttribute('src', iconSrc);
+        img.setAttribute('alt', '');
+        img.setAttribute('width', '32');
+        img.setAttribute('height', '32');
+        if (iconAlt) {
+            img.setAttribute('aria-hidden', 'true');
+        }
+
+        anchor.appendChild(img);
+        if (typeof onClick === 'function') {
+            anchor.addEventListener('click', onClick);
+        }
+        return anchor;
+    }
+
+    /**
+     * Builds a station card DOM element using safe text nodes only (never innerHTML).
+     */
+    function createStationCardElement(doc, station, { lang, selectedFuel, labels, onNavigate }) {
+        const card = doc.createElement('article');
+        card.className = 'card';
+
+        const infoDiv = doc.createElement('div');
+        infoDiv.className = 'card-info';
+
+        const titleEl = doc.createElement('h2');
+        titleEl.textContent = station.name || labels.unknownStation || '';
+
+        const distanceEl = doc.createElement('div');
+        distanceEl.className = 'distance';
+        distanceEl.textContent = `${station.distance.toFixed(2)} ${labels.kilometers}`;
+
+        const addressEl = doc.createElement('p');
+        addressEl.className = 'address';
+        addressEl.textContent = station.address || '';
+
+        infoDiv.append(titleEl, distanceEl, addressEl);
+
+        const pricesDiv = doc.createElement('div');
+        pricesDiv.className = 'card-prices';
+        const priceList = doc.createElement('ul');
+        priceList.className = 'price-list';
+
+        if (station.price95 !== null && (selectedFuel === 'all' || selectedFuel === 'gasolina')) {
+            priceList.appendChild(createPriceListItem(
+                doc,
+                labels.gasolina95Label,
+                station.price95,
+                lang,
+                labels.notAvailable,
+                selectedFuel === 'gasolina'
+            ));
+        }
+
+        if (station.priceDiesel !== null && (selectedFuel === 'all' || selectedFuel === 'diesel')) {
+            priceList.appendChild(createPriceListItem(
+                doc,
+                labels.dieselLabel,
+                station.priceDiesel,
+                lang,
+                labels.notAvailable,
+                selectedFuel === 'diesel'
+            ));
+        }
+
+        pricesDiv.appendChild(priceList);
+
+        const navDiv = doc.createElement('div');
+        navDiv.className = 'card-nav';
+        const navButtons = doc.createElement('div');
+        navButtons.className = 'nav-buttons';
+
+        const links = Core.buildNavigationLinks(station.lat, station.lon);
+        const providers = [
+            {
+                key: 'google',
+                href: links.google.web,
+                className: 'btn-nav-google',
+                title: labels.navGoogleMaps,
+                iconSrc: 'assets/google-maps.svg',
+                iconAlt: 'Google Maps'
             },
-            (error) => handleGeolocationError(error),
-            { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
-        );
-    }
-
-    async function fetchGasStations(userLat, userLon) {
-        setStatus(translations[currentLang].statusStartingDownload);
-        try {
-            const response = await fetch(API_URL);
-            if (!response.ok) throw new Error('Error en la red');
-            
-            const contentLength = response.headers.get('content-length');
-            const totalBytes = contentLength ? parseInt(contentLength, 10) : 0;
-            let loadedBytes = 0;
-            
-            const reader = response.body.getReader();
-            const chunks = [];
-            
-            while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                
-                chunks.push(value);
-                loadedBytes += value.length;
-                
-                const loadedMB = (loadedBytes / (1024 * 1024)).toFixed(2);
-                const totalMB = totalBytes > 0 ? (totalBytes / (1024 * 1024)).toFixed(2) : 0;
-                const percent = totalBytes > 0 ? Math.round((loadedBytes / totalBytes) * 100) : 0;
-                
-                setStatus(translations[currentLang].statusDownloading(percent, loadedMB, totalMB));
+            {
+                key: 'waze',
+                href: links.waze.web,
+                className: 'btn-nav-waze',
+                title: labels.navWaze,
+                iconSrc: 'assets/waze.svg',
+                iconAlt: 'Waze'
+            },
+            {
+                key: 'apple',
+                href: links.apple.web,
+                className: 'btn-nav-apple',
+                title: labels.navAppleMaps,
+                iconSrc: 'assets/apple-maps.svg',
+                iconAlt: 'Apple Maps'
             }
-            
-            setStatus(translations[currentLang].statusProcessing);
-            
-            // Unir todos los fragmentos (Uint8Array)
-            const chunksAll = new Uint8Array(loadedBytes);
-            let position = 0;
-            for (const chunk of chunks) {
-                chunksAll.set(chunk, position);
-                position += chunk.length;
-            }
-            
-            // Decodificar textualmente y parsear JSON
-            const decoder = new TextDecoder('utf-8');
-            const text = decoder.decode(chunksAll);
-            const data = JSON.parse(text);
-            
-            setStatus(translations[currentLang].statusCalculating);
-            processStations(data.ListaEESSPrecio, userLat, userLon);
+        ];
 
-            // Mostrar sección de filtros una vez tenemos los datos
-            filtersSection.classList.remove('hidden');
-            setStatus(translations[currentLang].statusSuccess);
-
-        } catch (error) {
-            console.error(error);
-            setStatus(translations[currentLang].statusError);
-            btnLocation.disabled = false;
+        for (const provider of providers) {
+            navButtons.appendChild(createNavAnchor(doc, {
+                ...provider,
+                onClick: (event) => {
+                    if (typeof onNavigate === 'function') {
+                        onNavigate(provider.key, station, event);
+                    }
+                }
+            }));
         }
+
+        navDiv.appendChild(navButtons);
+        card.append(infoDiv, pricesDiv, navDiv);
+        return card;
     }
 
-    // Función auxiliar para convertir el string de precio de la API a número decimal
-    function parsePrice(priceStr) {
-        if (!priceStr) return null;
-        return parseFloat(priceStr.replace(',', '.'));
+    function detectDevicePlatform() {
+        const ua = navigator.userAgent || '';
+        const platformHint = navigator.userAgentData?.platform || '';
+        const isIOS = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
+        const isAndroid = /Android/.test(ua);
+        const isApplePlatform = isIOS || /Mac/i.test(platformHint) || /Macintosh/.test(ua);
+        return { isIOS, isAndroid, isMobile: isIOS || isAndroid, isApplePlatform };
     }
 
-    function processStations(stations, userLat, userLon) {
-        allStations = stations.map(station => {
-            const lat = parseFloat(station['Latitud'].replace(',', '.'));
-            const lon = parseFloat(station['Longitud (WGS84)'].replace(',', '.'));
-            
-            return {
-                name: station['Rótulo'],
-                address: station['Dirección'],
-                lat: lat,
-                lon: lon,
-                distance: calculateDistance(userLat, userLon, lat, lon), // Calculado en kilómetros
-                price95: parsePrice(station['Precio Gasolina 95 E5']),
-                priceDiesel: parsePrice(station['Precio Gasoleo A'])
-            };
-        }).filter(s => !isNaN(s.distance)); // Descartar las que no tienen coordenadas válidas
+    function launchMobileDeepLinkWithWebFallback(deepLink, webLink) {
+        const start = Date.now();
+        window.location.href = deepLink;
 
-        applyFilters(); // Aplicar filtros con los valores por defecto del HTML
-    }
-
-    function applyFilters() {
-        const fuelType = fuelTypeSelect.value;
-        const maxDistance = parseFloat(maxDistanceInput.value) || 50;
-        const maxPrice = parseFloat(maxPriceInput.value) || 3;
-        const sortBy = sortBySelect.value;
-
-        const filteredStations = allStations.filter(station => {
-            // 1. Filtro por distancia en kilómetros
-            if (station.distance > maxDistance) return false;
-
-            // 2. Filtro por tipo de combustible y precio máximo
-            let isValid = false;
-
-            if (fuelType === 'all') {
-                if ((station.price95 && station.price95 <= maxPrice) || 
-                    (station.priceDiesel && station.priceDiesel <= maxPrice)) {
-                    isValid = true;
-                }
-            } else if (fuelType === 'gasolina') {
-                if (station.price95 && station.price95 <= maxPrice) isValid = true;
-            } else if (fuelType === 'diesel') {
-                if (station.priceDiesel && station.priceDiesel <= maxPrice) isValid = true;
+        setTimeout(() => {
+            if (document.hidden || document.webkitHidden) return;
+            if (Date.now() - start < 2000) {
+                window.open(webLink, '_blank', 'noopener,noreferrer');
             }
-
-            return isValid;
-        });
-
-        // Ordenamos los resultados
-        filteredStations.sort((a, b) => {
-            if (sortBy === 'price-asc' || sortBy === 'price-desc') {
-                // Obtenemos el precio de comparación según el tipo de combustible
-                let priceA = Infinity;
-                let priceB = Infinity;
-                
-                if (fuelType === 'gasolina') {
-                    priceA = a.price95 !== null ? a.price95 : Infinity;
-                    priceB = b.price95 !== null ? b.price95 : Infinity;
-                } else if (fuelType === 'diesel') {
-                    priceA = a.priceDiesel !== null ? a.priceDiesel : Infinity;
-                    priceB = b.priceDiesel !== null ? b.priceDiesel : Infinity;
-                } else {
-                    // Si es "Cualquiera", comparamos el precio más bajo disponible
-                    const aPrices = [a.price95, a.priceDiesel].filter(p => p !== null);
-                    const bPrices = [b.price95, b.priceDiesel].filter(p => p !== null);
-                    priceA = aPrices.length > 0 ? Math.min(...aPrices) : Infinity;
-                    priceB = bPrices.length > 0 ? Math.min(...bPrices) : Infinity;
-                }
-                
-                if (sortBy === 'price-asc') {
-                    // Más baratas primero
-                    if (priceA !== priceB) return priceA - priceB;
-                } else {
-                    // Más caras primero (las sin precio van al final)
-                    const realA = priceA === Infinity ? -Infinity : priceA;
-                    const realB = priceB === Infinity ? -Infinity : priceB;
-                    if (realA !== realB) return realB - realA;
-                }
-                // Si tienen el mismo precio, ordenamos por distancia
-                return a.distance - b.distance;
-            } else if (sortBy === 'distance-asc') {
-                return a.distance - b.distance;
-            } else if (sortBy === 'distance-desc') {
-                return b.distance - a.distance;
-            }
-            return 0;
-        });
-
-        // Limitamos a 30 resultados para no sobrecargar el navegador
-        renderStations(filteredStations.slice(0, 30));
+        }, 1500);
     }
 
-    function calculateDistance(lat1, lon1, lat2, lon2) {
-        const R = 6371; // Radio terrestre en kilómetros
-        const dLat = (lat2 - lat1) * Math.PI / 180;
-        const dLon = (lon2 - lon1) * Math.PI / 180;
-        const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
-                  Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
-                  Math.sin(dLon/2) * Math.sin(dLon/2);
-        return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a)));
-    }
+    function handleNavigationClick(provider, station, event) {
+        const links = Core.buildNavigationLinks(station.lat, station.lon);
+        const platform = detectDevicePlatform();
 
-    function renderStations(stations) {
-        resultsContainer.innerHTML = '';
-
-        if (stations.length === 0) {
-            resultsHeader.classList.add('hidden');
-            resultsContainer.innerHTML = `<p style="grid-column: 1/-1; text-align: center; color: var(--text-muted);">${translations[currentLang].noStationsFound}</p>`;
+        if (provider === 'google') {
+            if (!platform.isMobile) return; // Let native <a target="_blank" rel="noopener noreferrer"> open.
+            event.preventDefault();
+            const deepLink = platform.isIOS ? links.google.ios : links.google.android;
+            launchMobileDeepLinkWithWebFallback(deepLink, links.google.web);
             return;
         }
 
-        // Mostrar cabecera y actualizar contador
-        resultsHeader.classList.remove('hidden');
-        resultsCount.textContent = translations[currentLang].stationsFound(stations.length);
-        resultsContainer.className = currentView === 'grid' ? 'results-grid' : 'results-list';
+        if (provider === 'waze') {
+            if (!platform.isMobile) return;
+            event.preventDefault();
+            launchMobileDeepLinkWithWebFallback(links.waze.app, links.waze.web);
+            return;
+        }
 
-        stations.forEach(station => {
-            // Formatear precios según el idioma (coma en español, punto en inglés)
-            const formatPrice = (price) => {
-                if (!price) return translations[currentLang].notAvailable;
-                const formatted = currentLang === 'es' ? price.toFixed(3).replace('.', ',') : price.toFixed(3);
-                return `${formatted}&nbsp;€/l`;
-            };
-
-            // Mostrar y resaltar precios según el tipo de combustible seleccionado
-            const selectedFuel = fuelTypeSelect.value;
-            const isGasSelected = selectedFuel === 'gasolina';
-            const isDieselSelected = selectedFuel === 'diesel';
-
-            const price95HTML = (station.price95 && (selectedFuel === 'all' || selectedFuel === 'gasolina')) ? 
-                `<li class="price-item"><span class="price-label">${translations[currentLang].gasolina95Label}</span> 
-                 <span class="price-value" style="color: ${isGasSelected ? 'var(--primary-color)' : 'inherit'}">${formatPrice(station.price95)}</span></li>` : '';
-                 
-            const priceDieselHTML = (station.priceDiesel && (selectedFuel === 'all' || selectedFuel === 'diesel')) ? 
-                `<li class="price-item"><span class="price-label">${translations[currentLang].dieselLabel}</span> 
-                 <span class="price-value" style="color: ${isDieselSelected ? 'var(--primary-color)' : 'inherit'}">${formatPrice(station.priceDiesel)}</span></li>` : '';
-
-            const card = document.createElement('article');
-            card.className = 'card';
-
-            card.innerHTML = `
-                <div class="card-info">
-                    <h2>${station.name}</h2>
-                    <div class="distance">${station.distance.toFixed(2)} ${translations[currentLang].kilometers}</div>
-                    <p class="address">${station.address}</p>
-                </div>
-                <div class="card-prices">
-                    <ul class="price-list">
-                        ${price95HTML}
-                        ${priceDieselHTML}
-                    </ul>
-                </div>
-                <div class="card-nav">
-                    <div class="nav-buttons">
-                        <a href="#" class="btn-nav btn-nav-google" title="${translations[currentLang].navGoogleMaps}">
-                            <img src="assets/google-maps.svg" alt="Google Maps" class="nav-icon">
-                        </a>
-                        <a href="#" class="btn-nav btn-nav-waze" title="${translations[currentLang].navWaze}">
-                            <img src="assets/waze.svg" alt="Waze" class="nav-icon">
-                        </a>
-                        <a href="#" class="btn-nav btn-nav-apple" title="${translations[currentLang].navAppleMaps}">
-                            <img src="assets/apple-maps.svg" alt="Apple Maps" class="nav-icon">
-                        </a>
-                    </div>
-                </div>
-            `;
-            resultsContainer.appendChild(card);
-
-            // Escuchar clics para realizar redirección inteligente (deep linking con fallback web)
-            const googleBtn = card.querySelector('.btn-nav-google');
-            const wazeBtn = card.querySelector('.btn-nav-waze');
-            const appleBtn = card.querySelector('.btn-nav-apple');
-
-            googleBtn.addEventListener('click', (e) => {
-                e.preventDefault();
-                openGoogleMaps(station.lat, station.lon);
-            });
-            wazeBtn.addEventListener('click', (e) => {
-                e.preventDefault();
-                openWaze(station.lat, station.lon);
-            });
-            appleBtn.addEventListener('click', (e) => {
-                e.preventDefault();
-                openAppleMaps(station.lat, station.lon);
-            });
-        });
+        if (provider === 'apple') {
+            if (!platform.isApplePlatform) return;
+            event.preventDefault();
+            window.location.href = links.apple.app;
+        }
     }
 
-    // Crear selectores personalizados premium a partir de los selectores HTML nativos
-    function setupCustomSelects() {
-        const selects = document.querySelectorAll('select.filter-input');
-        
-        const optionIcons = {
-            'all': '⛽',
-            'gasolina': '🟢',
-            'diesel': '🟡'
-        };
-        
-        selects.forEach(select => {
-            // Ocultar select original de manera accesible
-            select.classList.add('hidden-select');
-            
-            // Crear contenedor de la estructura personalizada
-            const container = document.createElement('div');
-            container.className = 'custom-select-container';
-            select.parentNode.insertBefore(container, select);
-            container.appendChild(select); // Mover el select original dentro del contenedor
-            
-            // Crear botón de disparo (lo que el usuario ve)
-            const trigger = document.createElement('button');
-            trigger.type = 'button';
-            trigger.className = 'custom-select-trigger';
-            
-            const selectedOpt = select.options[select.selectedIndex];
-            const selectedIcon = optionIcons[selectedOpt.value] || '';
-            
-            trigger.innerHTML = `
-                <span class="trigger-label">${selectedIcon ? `<span class="trigger-icon">${selectedIcon}</span> ` : ''}<span class="trigger-text">${selectedOpt.text}</span></span>
-                <svg class="chevron" viewBox="0 0 20 20" fill="currentColor">
-                    <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
-                </svg>
-            `;
-            container.appendChild(trigger);
-            
-            // Interceptar clics en el label asociado para evitar disparar el desplegable nativo del SO
-            const label = document.querySelector(`label[for="${select.id}"]`);
-            if (label) {
-                // Remover listeners anteriores para evitar duplicidades
-                const newLabel = label.cloneNode(true);
-                label.parentNode.replaceChild(newLabel, label);
-                
-                newLabel.addEventListener('click', (e) => {
-                    e.preventDefault();
-                    trigger.focus();
-                    trigger.click();
-                });
+    function buildChevronSvg(doc) {
+        const svgNS = 'http://www.w3.org/2000/svg';
+        const svg = doc.createElementNS(svgNS, 'svg');
+        svg.setAttribute('class', 'chevron');
+        svg.setAttribute('viewBox', '0 0 20 20');
+        svg.setAttribute('fill', 'currentColor');
+        svg.setAttribute('aria-hidden', 'true');
+
+        const path = doc.createElementNS(svgNS, 'path');
+        path.setAttribute('fill-rule', 'evenodd');
+        path.setAttribute('clip-rule', 'evenodd');
+        path.setAttribute('d', 'M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z');
+        svg.appendChild(path);
+        return svg;
+    }
+
+    function createTriggerLabelContent(doc, value, text) {
+        const icon = SELECT_OPTION_ICONS[value] || '';
+        const span = doc.createElement('span');
+        span.className = 'trigger-label';
+
+        if (icon) {
+            const iconSpan = doc.createElement('span');
+            iconSpan.className = 'trigger-icon';
+            iconSpan.setAttribute('aria-hidden', 'true');
+            iconSpan.textContent = icon;
+            span.append(iconSpan, ' ');
+        }
+
+        const textSpan = doc.createElement('span');
+        textSpan.className = 'trigger-text';
+        textSpan.textContent = text;
+        span.appendChild(textSpan);
+        return span;
+    }
+
+    function initFuelierApp() {
+        const btnLocation = document.getElementById('btn-location');
+        const statusMessage = document.getElementById('status-message');
+        const downloadProgress = document.getElementById('download-progress');
+        const resultsContainer = document.getElementById('results');
+        const filtersSection = document.getElementById('filters');
+
+        const fuelTypeSelect = document.getElementById('fuel-type');
+        const maxDistanceInput = document.getElementById('max-distance');
+        const maxPriceInput = document.getElementById('max-price');
+        const sortBySelect = document.getElementById('sort-by');
+
+        const resultsHeader = document.getElementById('results-header');
+        const resultsCount = document.getElementById('results-count');
+        const btnViewGrid = document.getElementById('btn-view-grid');
+        const btnViewList = document.getElementById('btn-view-list');
+
+        const btnLangEs = document.getElementById('btn-lang-es');
+        const btnLangEn = document.getElementById('btn-lang-en');
+        const langSwitcher = document.querySelector('.lang-switcher');
+        const viewToggleGroup = document.querySelector('.view-toggle');
+
+        if (!btnLocation || !statusMessage || !resultsContainer || !filtersSection) {
+            return;
+        }
+
+        const mediaQuery = window.matchMedia('(max-width: 768px)');
+        const stationCache = Core.createStationCache();
+        let currentView = mediaQuery.matches ? 'list' : 'grid';
+        let currentLang = getPreferredLanguage();
+        let allStations = [];
+        let hasAttemptedSearch = false;
+        let lastStatusState = null;
+        let documentClickListenerBound = false;
+
+        function getPreferredLanguage() {
+            try {
+                const savedLang = localStorage.getItem('fuelier-language');
+                if (savedLang && translations[savedLang]) return savedLang;
+            } catch {
+                // Ignore storage restriction errors (e.g. private contexts).
             }
-            
-            // Crear la lista desplegable de opciones personalizadas
-            const list = document.createElement('ul');
-            list.className = 'custom-options-list';
-            list.setAttribute('role', 'listbox');
-            
-            Array.from(select.options).forEach((opt) => {
-                const li = document.createElement('li');
-                li.className = 'custom-option';
-                li.setAttribute('role', 'option');
-                if (opt.selected) {
-                    li.classList.add('selected');
-                    li.setAttribute('aria-selected', 'true');
-                } else {
-                    li.setAttribute('aria-selected', 'false');
+
+            const browserLang = navigator.language || navigator.userLanguage || 'es';
+            return browserLang.toLowerCase().startsWith('en') ? 'en' : 'es';
+        }
+
+        function setStatus(key, { args = [], tone = 'neutral', liveMode = 'polite' } = {}) {
+            lastStatusState = { key, args, tone, liveMode };
+            const entry = translations[currentLang][key];
+            const message = typeof entry === 'function' ? entry(...args) : (entry || '');
+
+            statusMessage.setAttribute('aria-live', liveMode);
+            statusMessage.className = tone === 'neutral' ? 'status' : `status status--${tone}`;
+            statusMessage.textContent = message;
+        }
+
+        function hideProgress() {
+            if (!downloadProgress) return;
+            downloadProgress.classList.add('hidden');
+            downloadProgress.value = 0;
+        }
+
+        function showProgress(percent, hasKnownTotal) {
+            if (!downloadProgress) return;
+            downloadProgress.classList.remove('hidden');
+            if (hasKnownTotal) {
+                downloadProgress.value = percent;
+            } else {
+                downloadProgress.removeAttribute('value');
+            }
+        }
+
+        function setLanguage(lang) {
+            if (!translations[lang]) return;
+            currentLang = lang;
+            try {
+                localStorage.setItem('fuelier-language', lang);
+            } catch {
+                // Ignore storage restriction errors.
+            }
+
+            const dict = translations[lang];
+            document.documentElement.lang = lang;
+            document.title = dict.pageTitle;
+
+            filtersSection.setAttribute('aria-label', dict.filtersAriaLabel);
+            if (langSwitcher) langSwitcher.setAttribute('aria-label', dict.langSwitcherAriaLabel);
+            if (viewToggleGroup) viewToggleGroup.setAttribute('aria-label', dict.viewToggleAriaLabel);
+            if (downloadProgress) downloadProgress.setAttribute('aria-label', dict.downloadProgressAriaLabel);
+
+            if (btnLangEs && btnLangEn) {
+                btnLangEs.classList.toggle('active', lang === 'es');
+                btnLangEn.classList.toggle('active', lang === 'en');
+                btnLangEs.setAttribute('aria-pressed', String(lang === 'es'));
+                btnLangEn.setAttribute('aria-pressed', String(lang === 'en'));
+            }
+
+            document.querySelectorAll('[data-i18n]').forEach((el) => {
+                const key = el.getAttribute('data-i18n');
+                const translation = dict[key];
+                if (!translation) return;
+
+                el.textContent = translation;
+                if (el.id === 'btn-view-grid') {
+                    el.title = dict.viewGridTitle;
+                } else if (el.id === 'btn-view-list') {
+                    el.title = dict.viewListTitle;
                 }
-                li.dataset.value = opt.value;
-                
-                const icon = optionIcons[opt.value] || '';
-                li.innerHTML = `<span class="opt-text">${icon ? `<span class="opt-icon">${icon}</span> ` : ''}${opt.text}</span>`;
-                
-                li.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    
-                    // Actualizar estados visuales de selección
-                    container.querySelectorAll('.custom-option').forEach(item => {
-                        item.classList.remove('selected');
-                        item.setAttribute('aria-selected', 'false');
+            });
+
+            refreshCustomSelects();
+
+            if (lastStatusState) {
+                setStatus(lastStatusState.key, lastStatusState);
+            }
+
+            if (hasAttemptedSearch) {
+                applyFilters();
+            }
+        }
+
+        function closeDropdowns(exceptContainer = null) {
+            document.querySelectorAll('.custom-select-container').forEach((container) => {
+                if (container === exceptContainer) return;
+                container.classList.remove('active');
+                const trigger = container.querySelector('.custom-select-trigger');
+                if (trigger) trigger.setAttribute('aria-expanded', 'false');
+            });
+        }
+
+        function refreshCustomSelects() {
+            document.querySelectorAll('.custom-select-container').forEach((container) => {
+                const select = container.querySelector('select');
+                if (select) {
+                    select.classList.remove('hidden-select');
+                    select.removeAttribute('tabindex');
+                    select.removeAttribute('aria-hidden');
+                    container.parentNode.insertBefore(select, container);
+                }
+                container.remove();
+            });
+            setupCustomSelects();
+        }
+
+        function setupCustomSelects() {
+            const selects = document.querySelectorAll('select.filter-input');
+
+            selects.forEach((select) => {
+                select.classList.add('hidden-select');
+                select.setAttribute('tabindex', '-1');
+                select.setAttribute('aria-hidden', 'true');
+
+                const container = document.createElement('div');
+                container.className = 'custom-select-container';
+                select.parentNode.insertBefore(container, select);
+                container.appendChild(select);
+
+                const trigger = document.createElement('button');
+                trigger.type = 'button';
+                trigger.id = `trigger-${select.id}`;
+                trigger.className = 'custom-select-trigger';
+                trigger.setAttribute('aria-haspopup', 'listbox');
+                trigger.setAttribute('aria-expanded', 'false');
+
+                const listboxId = `listbox-${select.id}`;
+                trigger.setAttribute('aria-controls', listboxId);
+
+                const label = document.querySelector(`label[for="${select.id}"]`);
+                if (label) {
+                    if (!label.id) label.id = `label-for-${select.id}`;
+                    trigger.setAttribute('aria-labelledby', `${label.id} ${trigger.id}`);
+                    if (!label.dataset.customSelectBound) {
+                        label.dataset.customSelectBound = 'true';
+                        label.addEventListener('click', (event) => {
+                            event.preventDefault();
+                            const activeTrigger = document.getElementById(`trigger-${select.id}`);
+                            if (activeTrigger) {
+                                activeTrigger.focus();
+                                activeTrigger.click();
+                            }
+                        });
+                    }
+                }
+
+                const selectedOpt = select.options[select.selectedIndex] || select.options[0];
+                const triggerLabel = createTriggerLabelContent(document, selectedOpt.value, selectedOpt.text);
+                trigger.append(triggerLabel, buildChevronSvg(document));
+                container.appendChild(trigger);
+
+                const list = document.createElement('ul');
+                list.id = listboxId;
+                list.className = 'custom-options-list';
+                list.setAttribute('role', 'listbox');
+                if (label && label.id) {
+                    list.setAttribute('aria-labelledby', label.id);
+                }
+
+                const optionElements = [];
+
+                const syncVisualFromSelect = () => {
+                    const currentOpt = select.options[select.selectedIndex] || select.options[0];
+                    const nextLabel = createTriggerLabelContent(document, currentOpt.value, currentOpt.text);
+                    const oldLabel = trigger.querySelector('.trigger-label');
+                    if (oldLabel) oldLabel.replaceWith(nextLabel);
+
+                    optionElements.forEach((li) => {
+                        const isSelected = li.dataset.value === currentOpt.value;
+                        li.classList.toggle('selected', isSelected);
+                        li.setAttribute('aria-selected', String(isSelected));
                     });
-                    
-                    li.classList.add('selected');
-                    li.setAttribute('aria-selected', 'true');
-                    
-                    const currentIcon = optionIcons[opt.value] || '';
-                    trigger.querySelector('.trigger-label').innerHTML = `${currentIcon ? `<span class="trigger-icon">${currentIcon}</span> ` : ''}<span class="trigger-text">${opt.text}</span>`;
-                    
-                    // Sincronizar el select original y disparar evento de cambio
-                    select.value = opt.value;
-                    select.dispatchEvent(new Event('change'));
-                    
-                    // Cerrar el dropdown
+                };
+
+                const openList = (focusSelected = false) => {
+                    closeDropdowns(container);
+                    container.classList.add('active');
+                    trigger.setAttribute('aria-expanded', 'true');
+                    if (focusSelected) {
+                        const activeOpt = list.querySelector('.custom-option.selected') || optionElements[0];
+                        if (activeOpt) activeOpt.focus();
+                    }
+                };
+
+                const closeList = (restoreFocus = false) => {
                     container.classList.remove('active');
+                    trigger.setAttribute('aria-expanded', 'false');
+                    if (restoreFocus) trigger.focus();
+                };
+
+                const commitSelection = (value) => {
+                    if (select.value !== value) {
+                        select.value = value;
+                        select.dispatchEvent(new Event('change', { bubbles: true }));
+                    } else {
+                        syncVisualFromSelect();
+                    }
+                    closeList(true);
+                };
+
+                Array.from(select.options).forEach((opt, index) => {
+                    const li = document.createElement('li');
+                    li.className = 'custom-option';
+                    li.setAttribute('role', 'option');
+                    li.setAttribute('tabindex', '-1');
+                    li.dataset.value = opt.value;
+                    li.setAttribute('aria-selected', String(opt.selected));
+                    if (opt.selected) li.classList.add('selected');
+
+                    const optText = document.createElement('span');
+                    optText.className = 'opt-text';
+                    const icon = SELECT_OPTION_ICONS[opt.value] || '';
+                    if (icon) {
+                        const iconSpan = document.createElement('span');
+                        iconSpan.className = 'opt-icon';
+                        iconSpan.setAttribute('aria-hidden', 'true');
+                        iconSpan.textContent = icon;
+                        optText.append(iconSpan, ' ');
+                    }
+                    optText.append(opt.text);
+                    li.appendChild(optText);
+
+                    li.addEventListener('click', (event) => {
+                        event.stopPropagation();
+                        commitSelection(opt.value);
+                    });
+
+                    li.addEventListener('keydown', (event) => {
+                        if (event.key === 'ArrowDown') {
+                            event.preventDefault();
+                            const next = optionElements[(index + 1) % optionElements.length];
+                            next.focus();
+                        } else if (event.key === 'ArrowUp') {
+                            event.preventDefault();
+                            const prev = optionElements[(index - 1 + optionElements.length) % optionElements.length];
+                            prev.focus();
+                        } else if (event.key === 'Home') {
+                            event.preventDefault();
+                            optionElements[0]?.focus();
+                        } else if (event.key === 'End') {
+                            event.preventDefault();
+                            optionElements[optionElements.length - 1]?.focus();
+                        } else if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            commitSelection(opt.value);
+                        } else if (event.key === 'Escape') {
+                            event.preventDefault();
+                            closeList(true);
+                        } else if (event.key === 'Tab') {
+                            closeList(false);
+                        }
+                    });
+
+                    optionElements.push(li);
+                    list.appendChild(li);
                 });
-                
-                list.appendChild(li);
-            });
-            
-            container.appendChild(list);
-            
-            // Abrir y cerrar al hacer click en el botón trigger
-            trigger.addEventListener('click', (e) => {
-                e.stopPropagation();
-                
-                // Cerrar otros dropdowns personalizados que puedan estar abiertos
-                document.querySelectorAll('.custom-select-container').forEach(other => {
-                    if (other !== container) other.classList.remove('active');
+
+                container.appendChild(list);
+
+                trigger.addEventListener('click', (event) => {
+                    event.stopPropagation();
+                    if (container.classList.contains('active')) {
+                        closeList(false);
+                    } else {
+                        openList(false);
+                    }
                 });
-                
-                container.classList.toggle('active');
+
+                trigger.addEventListener('keydown', (event) => {
+                    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                        event.preventDefault();
+                        openList(true);
+                    } else if (event.key === 'Escape' && container.classList.contains('active')) {
+                        event.preventDefault();
+                        closeList(true);
+                    }
+                });
+
+                if (!select.dataset.syncBound) {
+                    select.dataset.syncBound = 'true';
+                    select.addEventListener('change', () => {
+                        const containerRef = select.closest('.custom-select-container');
+                        if (!containerRef) return;
+                        const currentOpt = select.options[select.selectedIndex] || select.options[0];
+                        const trig = containerRef.querySelector('.custom-select-trigger');
+                        const oldLbl = trig?.querySelector('.trigger-label');
+                        if (oldLbl && currentOpt) {
+                            oldLbl.replaceWith(createTriggerLabelContent(document, currentOpt.value, currentOpt.text));
+                        }
+                        containerRef.querySelectorAll('.custom-option').forEach((item) => {
+                            const selected = item.dataset.value === currentOpt?.value;
+                            item.classList.toggle('selected', selected);
+                            item.setAttribute('aria-selected', String(selected));
+                        });
+                    });
+                }
             });
-        });
-        
-        // Cerrar los menús desplegables si se hace click en cualquier otra parte del documento
-        document.removeEventListener('click', closeDropdowns);
-        document.addEventListener('click', closeDropdowns);
-    }
 
-    function closeDropdowns() {
-        document.querySelectorAll('.custom-select-container').forEach(container => {
-            container.classList.remove('active');
-        });
-    }
-
-    function openGoogleMaps(lat, lon) {
-        const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
-        const isAndroid = /Android/.test(navigator.userAgent);
-        
-        let deepLink = '';
-        if (isIOS) {
-            deepLink = `comgooglemaps://?daddr=${lat},${lon}&directionsmode=driving`;
-        } else if (isAndroid) {
-            deepLink = `google.navigation:q=${lat},${lon}`;
-        }
-        
-        const webLink = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`;
-        
-        if (!deepLink) {
-            window.open(webLink, '_blank');
-            return;
-        }
-        
-        const start = Date.now();
-        window.location.href = deepLink;
-        
-        setTimeout(() => {
-            if (document.hidden || document.webkitHidden) return;
-            if (Date.now() - start < 2000) {
-                window.open(webLink, '_blank');
+            if (!documentClickListenerBound) {
+                documentClickListenerBound = true;
+                document.addEventListener('click', () => closeDropdowns());
             }
-        }, 1500);
-    }
-
-    function openWaze(lat, lon) {
-        const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
-        const isAndroid = /Android/.test(navigator.userAgent);
-        const isMobile = isIOS || isAndroid;
-        
-        const deepLink = `waze://?ll=${lat},${lon}&navigate=yes`;
-        const webLink = `https://waze.com/ul?ll=${lat},${lon}&navigate=yes`;
-        
-        if (!isMobile) {
-            window.open(webLink, '_blank');
-            return;
         }
-        
-        const start = Date.now();
-        window.location.href = deepLink;
-        
-        setTimeout(() => {
-            if (document.hidden || document.webkitHidden) return;
-            if (Date.now() - start < 2000) {
-                window.open(webLink, '_blank');
+
+        function setViewMode(mode) {
+            currentView = mode;
+            const isGrid = mode === 'grid';
+            if (btnViewGrid && btnViewList) {
+                btnViewGrid.classList.toggle('active', isGrid);
+                btnViewList.classList.toggle('active', !isGrid);
+                btnViewGrid.setAttribute('aria-pressed', String(isGrid));
+                btnViewList.setAttribute('aria-pressed', String(!isGrid));
             }
-        }, 1500);
-    }
-
-    function openAppleMaps(lat, lon) {
-        const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
-        const isMac = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 0;
-        
-        const deepLink = `maps://?daddr=${lat},${lon}`;
-        const webLink = `https://maps.apple.com/?daddr=${lat},${lon}`;
-        
-        if (isIOS || isMac || navigator.platform.indexOf('Mac') > -1) {
-            window.location.href = deepLink;
-        } else {
-            window.open(webLink, '_blank');
+            resultsContainer.className = isGrid ? 'results-grid' : 'results-list';
         }
+
+        function updateViewForDevice() {
+            if (mediaQuery.matches) {
+                setViewMode('list');
+            } else {
+                const preferGrid = btnViewGrid ? btnViewGrid.classList.contains('active') : true;
+                setViewMode(preferGrid ? 'grid' : 'list');
+            }
+        }
+
+        function readNumericFilter(input, fallbackValue) {
+            const raw = input.value.trim();
+            if (raw === '') return fallbackValue;
+            const parsed = Number.parseFloat(raw);
+            if (!Number.isFinite(parsed) || parsed < 0) return fallbackValue;
+            return parsed;
+        }
+
+        function renderStations(stations, totalMatches) {
+            if (stations.length === 0) {
+                resultsHeader.classList.add('hidden');
+                const emptyEl = document.createElement('p');
+                emptyEl.className = 'empty-results';
+                emptyEl.textContent = translations[currentLang].noStationsFound;
+                resultsContainer.className = currentView === 'grid' ? 'results-grid' : 'results-list';
+                resultsContainer.replaceChildren(emptyEl);
+                return;
+            }
+
+            resultsHeader.classList.remove('hidden');
+            resultsCount.textContent = formatResultsCountText(stations.length, totalMatches, currentLang);
+            resultsContainer.className = currentView === 'grid' ? 'results-grid' : 'results-list';
+
+            const labels = translations[currentLang];
+            const selectedFuel = fuelTypeSelect.value;
+            const cards = stations.map((station) => createStationCardElement(document, station, {
+                lang: currentLang,
+                selectedFuel,
+                labels,
+                onNavigate: handleNavigationClick
+            }));
+
+            resultsContainer.replaceChildren(...cards);
+        }
+
+        function applyFilters() {
+            const { totalMatches, items } = Core.filterAndSortStations(allStations, {
+                fuelType: fuelTypeSelect.value,
+                maxDistance: readNumericFilter(maxDistanceInput, 15),
+                maxPrice: readNumericFilter(maxPriceInput, 2.0),
+                sortBy: sortBySelect.value,
+                limit: DEFAULT_RESULTS_LIMIT
+            });
+            renderStations(items, totalMatches);
+        }
+
+        function requestPosition(options) {
+            return new Promise((resolve, reject) => {
+                navigator.geolocation.getCurrentPosition(resolve, reject, options);
+            });
+        }
+
+        async function getUserCoordinatesWithRetry() {
+            try {
+                return await requestPosition({
+                    enableHighAccuracy: true,
+                    timeout: 8000,
+                    maximumAge: 60000
+                });
+            } catch (firstErr) {
+                // Retry once without high-accuracy GPS when signal is unavailable or times out.
+                if (firstErr && (firstErr.code === 2 || firstErr.code === 3)) {
+                    return requestPosition({
+                        enableHighAccuracy: false,
+                        timeout: 10000,
+                        maximumAge: 300000
+                    });
+                }
+                throw firstErr;
+            }
+        }
+
+        async function getUserLocation() {
+            if (!navigator.geolocation) {
+                setStatus('statusNoGeolocation', { tone: 'error' });
+                return;
+            }
+
+            btnLocation.disabled = true;
+            setStatus('statusGettingLocation', { tone: 'neutral', liveMode: 'polite' });
+
+            let position;
+            try {
+                position = await getUserCoordinatesWithRetry();
+            } catch (geoError) {
+                btnLocation.disabled = false;
+                setStatus(classifyGeolocationError(geoError), { tone: 'error', liveMode: 'polite' });
+                return;
+            }
+
+            await fetchAndRenderStations(position.coords.latitude, position.coords.longitude);
+        }
+
+        async function fetchAndRenderStations(userLat, userLon) {
+            try {
+                let payload = stationCache.get();
+
+                if (!payload) {
+                    setStatus('statusStartingDownload', { tone: 'neutral', liveMode: 'polite' });
+                    payload = await Core.fetchStationsWithFallback({
+                        onProgress: ({ percent, loadedMB, totalMB }) => {
+                            showProgress(percent, Number(totalMB) > 0);
+                            setStatus('statusDownloading', {
+                                args: [percent, loadedMB, totalMB],
+                                tone: 'neutral',
+                                liveMode: 'off'
+                            });
+                        },
+                        onFallback: () => {
+                            hideProgress();
+                            setStatus('statusFallbackDownload', { tone: 'warning', liveMode: 'polite' });
+                        },
+                        onProcessing: () => {
+                            hideProgress();
+                            setStatus('statusProcessing', { tone: 'neutral', liveMode: 'off' });
+                        }
+                    });
+                    stationCache.set(payload);
+                }
+
+                setStatus('statusCalculating', { tone: 'neutral', liveMode: 'off' });
+                allStations = Core.normalizeStations(payload.rawStations, userLat, userLon);
+                hasAttemptedSearch = true;
+                filtersSection.classList.remove('hidden');
+                applyFilters();
+
+                if (payload.source === 'historical') {
+                    setStatus('statusSuccessHistorical', {
+                        args: [payload.dateLabel],
+                        tone: 'warning',
+                        liveMode: 'polite'
+                    });
+                } else {
+                    setStatus('statusSuccess', { tone: 'success', liveMode: 'polite' });
+                }
+            } catch (error) {
+                console.error(error);
+                const statusKey = error instanceof Core.StationFetchError
+                    ? ({
+                        timeout: 'statusErrorTimeout',
+                        empty: 'statusErrorEmpty',
+                        'invalid-data': 'statusErrorInvalid'
+                    }[error.kind] || 'statusError')
+                    : 'statusError';
+
+                setStatus(statusKey, { tone: 'error', liveMode: 'polite' });
+            } finally {
+                hideProgress();
+                btnLocation.disabled = false;
+            }
+        }
+
+        updateViewForDevice();
+        mediaQuery.addEventListener('change', updateViewForDevice);
+
+        btnLocation.addEventListener('click', getUserLocation);
+        fuelTypeSelect.addEventListener('change', applyFilters);
+        maxDistanceInput.addEventListener('input', applyFilters);
+        maxPriceInput.addEventListener('input', applyFilters);
+        sortBySelect.addEventListener('change', applyFilters);
+
+        if (btnLangEs && btnLangEn) {
+            btnLangEs.addEventListener('click', () => setLanguage('es'));
+            btnLangEn.addEventListener('click', () => setLanguage('en'));
+        }
+
+        if (btnViewGrid && btnViewList) {
+            btnViewGrid.addEventListener('click', () => {
+                if (currentView !== 'grid') setViewMode('grid');
+            });
+            btnViewList.addEventListener('click', () => {
+                if (currentView !== 'list') setViewMode('list');
+            });
+        }
+
+        setLanguage(currentLang);
     }
 
-    function handleGeolocationError(error) {
-        btnLocation.disabled = false;
-        setStatus(translations[currentLang].statusGeoError);
-    }
-
-    // Inicializar el idioma al cargar la página (esto genera también los selectores premium con la traducción adecuada)
-    setLanguage(currentLang);
-});
+    return {
+        createStationCardElement,
+        classifyGeolocationError,
+        formatResultsCountText,
+        initFuelierApp
+    };
+}));

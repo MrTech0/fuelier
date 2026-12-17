@@ -59,14 +59,22 @@ Si deseas ejecutar o modificar el proyecto en tu máquina local:
     git clone https://github.com/mrtech0/fuelier.git
     ```
 2.  Entra en la carpeta del proyecto.
-3.  Abre el archivo **`index.html`** haciendo doble clic sobre él en tu explorador de archivos o levantando un servidor local ligero.
+3.  Levanta un servidor HTTP local ligero (por ejemplo `npx serve .` o `python -m http.server 8000`) y abre `http://localhost:8000` en tu navegador. Los navegadores modernos requieren un contexto seguro (`https://` o `http://localhost`) para permitir la geolocalización de forma fiable.
 4.  ¡Listo! Ya puedes empezar a buscar las gasolineras más convenientes para tu bolsillo.
+
+### 🧪 Ejecutar pruebas
+Requiere Node.js (v20+):
+```bash
+node --test
+```
 
 ---
 
 ## 📁 Estructura del Proyecto
 
-*   `index.html` - La interfaz visual estructurada y accesible.
-*   `app.js` - Toda la lógica del cálculo de distancias, filtros y llamadas a la API.
-*   `styles.css` - Sistema de diseño premium con tipografías modernas, colores limpios y adaptabilidad para móviles.
+*   `index.html` - Interfaz visual semántica y accesible.
+*   `fuelier-core.js` - Lógica pura de dominio: cliente resiliente de la API oficial con fallback histórico, caché TTL, cálculo de distancias, filtrado y ordenación.
+*   `app.js` - Controlador de UI, renderizado seguro en DOM, internacionalización y selectores accesibles.
+*   `styles.css` - Sistema de diseño adaptable con estados de foco visible y soporte para movimiento reducido.
+*   `tests/` - Suite de pruebas automatizadas con Node.js (`node --test`).
 *   `assets/` - Logotipos e iconos de navegación (Google Maps, Waze, Apple Maps).

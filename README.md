@@ -59,14 +59,22 @@ If you want to run or modify the project on your local machine:
     git clone https://github.com/mrtech0/fuelier.git
     ```
 2.  Navigate to the project folder.
-3.  Open the **`index.html`** file by double-clicking it in your file explorer or launching a lightweight local server.
+3.  Start a lightweight local HTTP server (for example `npx serve .` or `python -m http.server 8000`) and open `http://localhost:8000` in your browser. Modern browsers require a secure context (`https://` or `http://localhost`) for the Geolocation API to work reliably.
 4.  That's it! You're ready to find the most cost-effective gas stations.
+
+### 🧪 Running Tests
+Requires Node.js (v20+):
+```bash
+node --test
+```
 
 ---
 
 ## 📁 Project Structure
 
 *   `index.html` - Structured, accessible visual interface.
-*   `app.js` - Logic for distance calculation, custom filters, and API fetching.
-*   `styles.css` - Premium design system featuring modern fonts, clean colors, and mobile responsiveness.
+*   `fuelier-core.js` - Pure domain logic: resilient Ministry API client with historical fallback, TTL cache, distance calculation, filtering, and sorting.
+*   `app.js` - UI controller, safe DOM rendering, i18n, and accessible custom select components.
+*   `styles.css` - Responsive design system with focus-visible states and reduced-motion support.
+*   `tests/` - Automated Node.js test suite (`node --test`).
 *   `assets/` - Navigation icons and assets (Google Maps, Waze, Apple Maps).

@@ -3,10 +3,13 @@
     --primary-hover: #1d4ed8;
     --bg-color: #f8fafc;
     --text-main: #0f172a;
-    --text-muted: #64748b;
+    --text-muted: #475569;
     --card-bg: #ffffff;
     --border-radius: 12px;
     --transition: all 0.3s ease;
+    --status-error: #b91c1c;
+    --status-warning: #92400e;
+    --status-success: #166534;
 }
 
 * {
@@ -23,10 +26,11 @@ body {
 }
 
 .header {
+    position: relative;
     background-color: var(--card-bg);
     padding: 2rem 1rem;
     text-align: center;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
 }
 
 .header h1 {
@@ -59,27 +63,60 @@ body {
     transition: var(--transition);
 }
 
+.btn:focus-visible,
+.btn-lang:focus-visible,
+.btn-toggle:focus-visible,
+.btn-nav:focus-visible,
+.custom-select-trigger:focus-visible,
+.custom-option:focus-visible,
+.filter-input:focus-visible {
+    outline: 3px solid var(--primary-color);
+    outline-offset: 2px;
+}
+
 .primary-btn {
     background-color: var(--primary-color);
     color: white;
     box-shadow: 0 4px 6px -1px rgba(37, 99, 235, 0.2);
 }
 
-.primary-btn:hover {
+.primary-btn:hover:not(:disabled) {
     background-color: var(--primary-hover);
     transform: translateY(-1px);
 }
 
 .primary-btn:disabled {
-    background-color: var(--text-muted);
+    background-color: #64748b;
     cursor: not-allowed;
+    opacity: 0.85;
 }
 
 .status {
     margin-top: 1rem;
-    font-size: 0.9rem;
+    font-size: 0.95rem;
     color: var(--text-muted);
     min-height: 1.5rem;
+    font-weight: 500;
+}
+
+.status--error {
+    color: var(--status-error);
+}
+
+.status--warning {
+    color: var(--status-warning);
+}
+
+.status--success {
+    color: var(--status-success);
+}
+
+.download-progress {
+    display: block;
+    width: min(100%, 340px);
+    height: 8px;
+    margin: 0.6rem auto 0;
+    accent-color: var(--primary-color);
 }
 
 .results-grid {
@@ -88,22 +125,30 @@ body {
     gap: 1.5rem;
 }
 
+.empty-results {
+    grid-column: 1 / -1;
+    text-align: center;
+    color: var(--text-muted);
+    padding: 1.5rem 0;
+}
+
 .card {
     background-color: var(--card-bg);
     border-radius: var(--border-radius);
     padding: 1.5rem;
-    box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
     border: 1px solid #e2e8f0;
     transition: var(--transition);
 }
 
 .card:hover {
-    box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1);
+    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
 }
 
 .card h2 {
     font-size: 1.25rem;
     margin-bottom: 0.5rem;
+    overflow-wrap: anywhere;
 }
 
 .card .distance {
@@ -143,7 +188,11 @@ body {
     white-space: nowrap;
 }
 
-/* --- NUEVOS ESTILOS PARA LOS FILTROS --- */
+.price-value--highlighted {
+    color: var(--primary-color);
+}
+
+/* --- FILTROS --- */
 .hidden {
     display: none !important;
 }
@@ -155,13 +204,12 @@ body {
     background-color: var(--card-bg);
     padding: 1.5rem;
     border-radius: var(--border-radius);
-    box-shadow: 0 4px 12px rgba(0,0,0,0.03), 0 1px 3px rgba(0,0,0,0.05);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03), 0 1px 3px rgba(0, 0, 0, 0.05);
     border: 1px solid #e2e8f0;
     margin-bottom: 2rem;
     align-items: end;
 }
 
-/* Responsividad para la barra de filtros */
 @media (max-width: 768px) {
     .filters {
         grid-template-columns: 1fr 1fr;
@@ -191,10 +239,9 @@ body {
     white-space: nowrap;
 }
 
-/* --- MEJORA ESTILOS DE SELECT/INPUTS --- */
 .filter-input {
     padding: 0.75rem;
-    border: 1px solid #cbd5e1;
+    border: 1px solid #94a3b8;
     border-radius: 8px;
     font-size: 1rem;
     background-color: #ffffff;
@@ -209,7 +256,7 @@ body {
     box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
 }
 
-/* --- ESTILOS DE SELECTORES PERSONALIZADOS PREMIUM --- */
+/* --- SELECTORES PERSONALIZADOS --- */
 .custom-select-container {
     position: relative;
     width: 100%;
@@ -222,22 +269,21 @@ body {
     align-items: center;
     width: 100%;
     min-width: 0;
-    padding: 0.75rem 0.75rem; /* Reducido ligeramente el padding lateral */
+    padding: 0.75rem;
     background-color: #ffffff;
-    border: 1px solid #cbd5e1;
+    border: 1px solid #94a3b8;
     border-radius: 8px;
     font-size: 1rem;
     color: var(--text-main);
     cursor: pointer;
     transition: var(--transition);
     text-align: left;
-    outline: none;
     font-family: inherit;
     gap: 0.5rem;
 }
 
 .custom-select-trigger:hover {
-    border-color: #94a3b8;
+    border-color: #64748b;
 }
 
 .custom-select-container.active .custom-select-trigger {
@@ -250,14 +296,13 @@ body {
     height: 1.25rem;
     color: var(--text-muted);
     transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    flex-shrink: 0; /* Evita que el chevron se comprima */
+    flex-shrink: 0;
 }
 
 .custom-select-container.active .custom-select-trigger .chevron {
     transform: rotate(180deg);
 }
 
-/* Estilo para los iconos internos y prevención absoluta de saltos de línea */
 .trigger-label {
     display: flex;
     align-items: center;
@@ -273,7 +318,8 @@ body {
     min-width: 0;
 }
 
-.trigger-icon, .opt-icon {
+.trigger-icon,
+.opt-icon {
     margin-right: 0.5rem;
     font-size: 1.1rem;
     display: inline-flex;
@@ -285,6 +331,7 @@ body {
     top: calc(100% + 6px);
     left: 0;
     min-width: 100%;
+    max-width: min(calc(100vw - 2rem), 360px);
     width: max-content;
     background-color: #ffffff;
     border: 1px solid #cbd5e1;
@@ -300,7 +347,6 @@ body {
     transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1), transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.2s;
 }
 
-/* El último desplegable (Ordenar por) se alinea a la derecha para no salirse de la pantalla */
 .filter-group:last-child .custom-options-list {
     left: auto;
     right: 0;
@@ -321,17 +367,20 @@ body {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 1.5rem;
+    gap: 1.25rem;
     border-radius: 6px;
     margin-bottom: 2px;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .custom-option:last-child {
     margin-bottom: 0;
 }
 
-.custom-option:hover {
+.custom-option:hover,
+.custom-option:focus-visible {
     background-color: #f1f5f9;
 }
 
@@ -348,7 +397,6 @@ body {
     font-weight: bold;
 }
 
-/* Ocultar el select original pero manteniendo accesibilidad */
 .hidden-select {
     position: absolute;
     width: 1px;
@@ -356,7 +404,7 @@ body {
     padding: 0;
     margin: -1px;
     overflow: hidden;
-    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
     border: 0;
     opacity: 0;
     pointer-events: none;
@@ -380,13 +428,13 @@ body {
     background-color: #f8fafc;
     border-radius: 50%;
     transition: var(--transition);
-    box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
     border: 1px solid #e2e8f0;
 }
 
 .btn-nav:hover {
     transform: translateY(-3px);
-    box-shadow: 0 6px 12px rgba(0,0,0,0.1);
+    box-shadow: 0 6px 12px rgba(0, 0, 0, 0.1);
     background-color: #ffffff;
 }
 
@@ -439,12 +487,12 @@ body {
 .btn-toggle.active {
     background-color: var(--card-bg);
     color: var(--text-main);
-    box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
 }
 
 .btn-toggle:hover:not(.active) {
     color: var(--text-main);
-    background-color: rgba(255,255,255,0.4);
+    background-color: rgba(255, 255, 255, 0.4);
 }
 
 /* --- AJUSTES VISTA CUADRÍCULA --- */
@@ -469,6 +517,7 @@ body {
     color: var(--text-muted);
     font-size: 0.9rem;
     line-height: 1.4;
+    overflow-wrap: anywhere;
 }
 
 /* --- ESTILOS VISTA LISTA --- */
@@ -479,7 +528,6 @@ body {
     width: 100%;
 }
 
-/* En vista lista, el card se expande horizontalmente en pantallas medianas/grandes */
 .results-list .card {
     display: grid;
     grid-template-columns: 2fr 1.4fr 1fr;
@@ -523,7 +571,6 @@ body {
     justify-content: flex-end;
 }
 
-/* Ajustes responsivos para vista lista */
 @media (max-width: 950px) {
     .results-list .card {
         grid-template-columns: 1.2fr 1.5fr 1.2fr;
@@ -541,28 +588,17 @@ body {
         gap: 1.5rem;
         text-align: left;
     }
-    
+
     .results-list .card-prices {
         border-left: none;
         border-right: none;
         padding: 0;
     }
-    
+
     .results-list .nav-buttons {
         justify-content: center;
         border-top: 1px solid #f1f5f9;
         padding-top: 1rem;
-    }
-}
-
-/* --- OPTIMIZACIÓN RESPONSIVA PANTALLAS PEQUEÑAS (p. ej. iPhone 12 Pro) --- */
-@media (max-width: 480px) {
-    .header {
-        padding: 1.5rem 0.75rem;
-    }
-
-    .header h1 {
-        font-size: 1.65rem;
     }
 }
 
@@ -579,20 +615,20 @@ body {
 
 .btn-lang {
     background-color: #f1f5f9;
-    border: 1px solid #cbd5e1;
+    border: 1px solid #94a3b8;
     color: var(--text-muted);
-    font-size: 0.8rem;
+    font-size: 0.85rem;
     font-weight: bold;
-    padding: 0.35rem 0.65rem;
+    padding: 0.4rem 0.75rem;
+    min-height: 36px;
     border-radius: 20px;
     cursor: pointer;
     transition: var(--transition);
-    outline: none;
     font-family: inherit;
 }
 
 .btn-lang:hover {
-    border-color: #94a3b8;
+    border-color: #64748b;
     color: var(--text-main);
 }
 
@@ -603,15 +639,42 @@ body {
     box-shadow: 0 2px 4px rgba(37, 99, 235, 0.2);
 }
 
-/* Para ajustar el header que ahora tiene posicionamiento relativo */
-.header {
-    position: relative;
-}
-
 @media (max-width: 480px) {
+    .header {
+        padding: 1.5rem 0.75rem;
+    }
+
+    .header h1 {
+        font-size: 1.65rem;
+    }
+
     .lang-switcher {
         position: static;
         justify-content: center;
         margin-bottom: 1rem;
+    }
+}
+
+@media (pointer: coarse) {
+    .btn-lang,
+    .btn-toggle,
+    .filter-input,
+    .custom-select-trigger,
+    .custom-option {
+        min-height: 44px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+    }
+
+    .primary-btn:hover:not(:disabled),
+    .btn-nav:hover {
+        transform: none;
     }
 }
