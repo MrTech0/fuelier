@@ -17,7 +17,10 @@ const {
     readJsonResponseWithProgress,
     fetchStationsWithFallback,
     StationFetchError,
-    createStationCache
+    createStationCache,
+    fetchPublicIpLocation,
+    resolveBestLocation,
+    findNearestLocality
 } = require('../fuelier-core.js');
 
 function makeRawStation(overrides = {}) {
@@ -394,4 +397,178 @@ test('buildNavigationLinks creates encoded web and deep-link URLs for Google Map
     assert.equal(links.waze.app, 'waze://?ll=40.4168,-3.7038&navigate=yes');
     assert.equal(links.apple.web, 'https://maps.apple.com/?daddr=40.4168%2C-3.7038');
     assert.equal(links.apple.app, 'maps://?daddr=40.4168,-3.7038');
+});
+
+test('fetchPublicIpLocation queries geojs.io first and falls back to ipwho.is on failure', async () => {
+    const primaryCalls = [];
+    const geoJsMock = async (url) => {
+        primaryCalls.push(url);
+        if (url.includes('geojs.io')) {
+            return {
+                ok: true,
+                status: 200,
+                async json() {
+                    return {
+                        city: 'Mataró',
+                        region: 'Catalonia',
+                        country_code: 'ES',
+                        latitude: '41.5453',
+                        longitude: '2.4414'
+                    };
+                }
+            };
+        }
+        return { ok: false, status: 429, async json() { return {}; } };
+    };
+
+    const primary = await fetchPublicIpLocation({ fetchFn: geoJsMock });
+    assert.deepEqual(primaryCalls, ['https://get.geojs.io/v1/ip/geo.json']);
+    assert.deepEqual(primary, {
+        lat: 41.5453,
+        lon: 2.4414,
+        city: 'Mataró',
+        region: 'Catalonia',
+        countryCode: 'ES',
+        provider: 'geojs.io'
+    });
+
+    const fallbackMock = async (url) => {
+        if (url.includes('geojs.io')) {
+            return { ok: false, status: 503, async json() { return {}; } };
+        }
+        if (url.includes('ipwho.is')) {
+            return {
+                ok: true,
+                status: 200,
+                async json() {
+                    return {
+                        success: true,
+                        city: 'Mataro',
+                        region: 'Catalunya',
+                        country_code: 'ES',
+                        latitude: 41.5421081,
+                        longitude: 2.444453
+                    };
+                }
+            };
+        }
+        throw new Error('unexpected url');
+    };
+
+    const secondary = await fetchPublicIpLocation({ fetchFn: fallbackMock });
+    assert.deepEqual(secondary, {
+        lat: 41.5421081,
+        lon: 2.444453,
+        city: 'Mataro',
+        region: 'Catalunya',
+        countryCode: 'ES',
+        provider: 'ipwho.is'
+    });
+});
+
+test('resolveBestLocation uses GPS on mobile, smart-switches to Spanish IP on desktop mismatch/coarse accuracy, and ignores foreign VPN IPs', async () => {
+    // 1. Mobile with GPS keeps GPS coordinates even if IP points elsewhere
+    const mobileRes = await resolveBestLocation({
+        isMobile: true,
+        getBrowserPosition: async () => ({
+            coords: { latitude: 41.5381, longitude: 2.4445, accuracy: 18 }
+        }),
+        fetchIpLocation: async () => ({
+            lat: 39.5037, lon: -0.4442, city: 'Paterna', region: 'Valencia', countryCode: 'ES', provider: 'geojs.io'
+        })
+    });
+    assert.equal(mobileRes.source, 'gps');
+    assert.equal(mobileRes.lat, 41.5381);
+
+    // 2. Desktop PC with coarse OS location (> 500m) switches automatically to public IP
+    const desktopCoarseRes = await resolveBestLocation({
+        isMobile: false,
+        getBrowserPosition: async () => ({
+            coords: { latitude: 39.5037, longitude: -0.4442, accuracy: 15000 }
+        }),
+        fetchIpLocation: async () => ({
+            lat: 41.5453, lon: 2.4414, city: 'Mataró', region: 'Catalonia', countryCode: 'ES', provider: 'geojs.io'
+        })
+    });
+    assert.equal(desktopCoarseRes.source, 'ip');
+    assert.equal(desktopCoarseRes.lat, 41.5453);
+
+    // 3. Desktop PC with router/BSSID mismatch (> 50km) and valid Spanish IP auto-corrects to IP
+    const desktopMismatchRes = await resolveBestLocation({
+        isMobile: false,
+        getBrowserPosition: async () => ({
+            coords: { latitude: 39.5037, longitude: -0.4442, accuracy: 120 }
+        }),
+        fetchIpLocation: async () => ({
+            lat: 41.5453, lon: 2.4414, city: 'Mataró', region: 'Catalonia', countryCode: 'ES', provider: 'geojs.io'
+        })
+    });
+    assert.equal(desktopMismatchRes.source, 'ip');
+    assert.equal(desktopMismatchRes.lat, 41.5453);
+
+    // 4. Desktop PC with foreign VPN IP keeps accurate local browser coordinates
+    const desktopVpnRes = await resolveBestLocation({
+        isMobile: false,
+        getBrowserPosition: async () => ({
+            coords: { latitude: 41.5381, longitude: 2.4445, accuracy: 45 }
+        }),
+        fetchIpLocation: async () => ({
+            lat: 52.3676, lon: 4.9041, city: 'Amsterdam', region: 'North Holland', countryCode: 'NL', provider: 'geojs.io'
+        })
+    });
+    assert.equal(desktopVpnRes.source, 'browser');
+    assert.equal(desktopVpnRes.lat, 41.5381);
+
+    // 5. Desktop PC with same-area Wi-Fi & IP (< 50km) keeps higher-precision browser coordinates
+    const desktopAlignedRes = await resolveBestLocation({
+        isMobile: false,
+        getBrowserPosition: async () => ({
+            coords: { latitude: 41.5381, longitude: 2.4445, accuracy: 60 }
+        }),
+        fetchIpLocation: async () => ({
+            lat: 41.5453, lon: 2.4414, city: 'Mataró', region: 'Catalonia', countryCode: 'ES', provider: 'geojs.io'
+        })
+    });
+    assert.equal(desktopAlignedRes.source, 'browser');
+    assert.equal(desktopAlignedRes.lat, 41.5381);
+
+    // 6. Desktop PC where browser geolocation fails falls back to public IP
+    const desktopDeniedRes = await resolveBestLocation({
+        isMobile: false,
+        getBrowserPosition: async () => {
+            const err = new Error('Denied');
+            err.code = 1;
+            throw err;
+        },
+        fetchIpLocation: async () => ({
+            lat: 41.5453, lon: 2.4414, city: 'Mataró', region: 'Catalonia', countryCode: 'ES', provider: 'geojs.io'
+        })
+    });
+    assert.equal(desktopDeniedRes.source, 'ip');
+    assert.equal(desktopDeniedRes.lat, 41.5453);
+});
+
+test('findNearestLocality identifies closest Spanish municipality and province for coordinates', () => {
+    const raw = [
+        makeRawStation({
+            IDEESS: '1',
+            'C.P.': '08301',
+            Municipio: 'Mataró',
+            Provincia: 'BARCELONA',
+            Latitud: '41,535694',
+            'Longitud (WGS84)': '2,429111'
+        }),
+        makeRawStation({
+            IDEESS: '3',
+            'C.P.': '46980',
+            Municipio: 'Paterna',
+            Provincia: 'VALENCIA / VALÈNCIA',
+            Latitud: '39,503722',
+            'Longitud (WGS84)': '-0,444278'
+        })
+    ];
+
+    const nearestMataro = findNearestLocality(raw, 41.54, 2.44);
+    assert.equal(nearestMataro.municipio, 'Mataró');
+    assert.equal(nearestMataro.provincia, 'BARCELONA');
 });

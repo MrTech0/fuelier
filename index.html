@@ -24,8 +24,13 @@
             <button id="btn-location" type="button" class="btn primary-btn" data-i18n="btn-location">
                 📍 Buscar cerca de mi ubicación
             </button>
+
             <div id="status-message" class="status" role="status" aria-live="polite"></div>
             <progress id="download-progress" class="download-progress hidden" max="100" value="0" aria-label="Progreso de descarga"></progress>
+
+            <div id="location-banner" class="location-banner hidden" role="status" aria-live="polite">
+                <span id="location-summary" class="location-summary"></span>
+            </div>
         </section>
 
         <search id="filters" class="filters hidden" aria-label="Filtros de búsqueda">

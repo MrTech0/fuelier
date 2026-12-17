@@ -11,7 +11,51 @@
     const HISTORICAL_API_BASE_URL = 'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestresHist/';
     const DEFAULT_FETCH_TIMEOUT_MS = 30000;
     const DEFAULT_CACHE_TTL_MS = 10 * 60 * 1000;
+    const DEFAULT_IP_TIMEOUT_MS = 4500;
     const EARTH_RADIUS_KM = 6371;
+
+    const IP_GEO_PROVIDERS = [
+        {
+            name: 'geojs.io',
+            url: 'https://get.geojs.io/v1/ip/geo.json',
+            parse(data) {
+                if (!data) return null;
+                const lat = Number.parseFloat(String(data.latitude ?? ''));
+                const lon = Number.parseFloat(String(data.longitude ?? ''));
+                if (!isValidLatLon(lat, lon)) return null;
+                return {
+                    lat,
+                    lon,
+                    city: typeof data.city === 'string' ? data.city.trim() : '',
+                    region: typeof data.region === 'string' ? data.region.trim() : '',
+                    countryCode: typeof data.country_code === 'string' ? data.country_code.trim().toUpperCase() : '',
+                    provider: 'geojs.io'
+                };
+            }
+        },
+        {
+            name: 'ipwho.is',
+            url: 'https://ipwho.is/',
+            parse(data) {
+                if (!data || data.success !== true) return null;
+                const lat = Number(data.latitude);
+                const lon = Number(data.longitude);
+                if (!isValidLatLon(lat, lon)) return null;
+                return {
+                    lat,
+                    lon,
+                    city: typeof data.city === 'string' ? data.city.trim() : '',
+                    region: typeof data.region === 'string' ? data.region.trim() : '',
+                    countryCode: typeof data.country_code === 'string' ? data.country_code.trim().toUpperCase() : '',
+                    provider: 'ipwho.is'
+                };
+            }
+        }
+    ];
+
+    function isValidLatLon(lat, lon) {
+        return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+    }
 
     /**
      * Error representing a categorized station fetch failure with chained cause.
@@ -381,6 +425,154 @@
     }
 
     /**
+     * Queries CORS-enabled public IP geolocation providers sequentially with timeout protection.
+     */
+    async function fetchPublicIpLocation({
+        fetchFn = globalThis.fetch.bind(globalThis),
+        timeoutMs = DEFAULT_IP_TIMEOUT_MS
+    } = {}) {
+        for (const provider of IP_GEO_PROVIDERS) {
+            try {
+                const signal = createRequestSignal(undefined, timeoutMs);
+                const response = await fetchFn(provider.url, signal ? { signal } : undefined);
+                if (!response.ok) continue;
+                const json = await response.json();
+                const parsed = provider.parse(json);
+                if (parsed) return parsed;
+            } catch {
+                // Try the next public IP provider on network/timeout/parse failure.
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Resolves coordinates automatically: GPS on mobile (with IP fallback), and smart
+     * accuracy/mismatch correction using public Spanish IP geolocation on desktop PCs.
+     */
+    async function resolveBestLocation({
+        isMobile,
+        getBrowserPosition,
+        fetchIpLocation,
+        coarseDesktopAccuracyMeters = 500,
+        mismatchThresholdKm = 50
+    }) {
+        if (isMobile) {
+            try {
+                const pos = await getBrowserPosition();
+                const lat = pos?.coords?.latitude;
+                const lon = pos?.coords?.longitude;
+                if (isValidLatLon(lat, lon)) {
+                    return {
+                        source: 'gps',
+                        lat,
+                        lon,
+                        accuracy: Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : null,
+                        city: '',
+                        region: ''
+                    };
+                }
+            } catch (browserErr) {
+                const ipLoc = typeof fetchIpLocation === 'function' ? await fetchIpLocation() : null;
+                if (ipLoc) {
+                    return {
+                        source: 'ip',
+                        ...ipLoc,
+                        accuracy: null,
+                        browserError: browserErr
+                    };
+                }
+                throw browserErr;
+            }
+        }
+
+        const [browserResult, ipResult] = await Promise.allSettled([
+            getBrowserPosition(),
+            typeof fetchIpLocation === 'function' ? fetchIpLocation() : Promise.resolve(null)
+        ]);
+
+        const ipLoc = ipResult.status === 'fulfilled' ? ipResult.value : null;
+
+        if (browserResult.status === 'fulfilled') {
+            const pos = browserResult.value;
+            const lat = pos?.coords?.latitude;
+            const lon = pos?.coords?.longitude;
+
+            if (isValidLatLon(lat, lon)) {
+                const accuracy = Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : Infinity;
+                const isSpanishIp = ipLoc && (!ipLoc.countryCode || ipLoc.countryCode === 'ES');
+
+                if (isSpanishIp) {
+                    const distanceKm = calculateDistance(lat, lon, ipLoc.lat, ipLoc.lon);
+                    // Desktop PCs have no GPS: replace coarse OS network fixes or regional BSSID mismatches.
+                    if (accuracy > coarseDesktopAccuracyMeters || distanceKm > mismatchThresholdKm) {
+                        return {
+                            source: 'ip',
+                            ...ipLoc,
+                            accuracy: null
+                        };
+                    }
+                }
+
+                return {
+                    source: 'browser',
+                    lat,
+                    lon,
+                    accuracy: Number.isFinite(accuracy) ? accuracy : null,
+                    city: '',
+                    region: ''
+                };
+            }
+        }
+
+        if (ipLoc) {
+            return {
+                source: 'ip',
+                ...ipLoc,
+                accuracy: null,
+                browserError: browserResult.status === 'rejected' ? browserResult.reason : null
+            };
+        }
+
+        if (browserResult.status === 'rejected') {
+            throw browserResult.reason;
+        }
+        throw new Error('Could not resolve location coordinates.');
+    }
+
+    /**
+     * Finds the closest station's municipality and province to label arbitrary coordinates.
+     */
+    function findNearestLocality(rawStations, lat, lon, maxRadiusKm = 50) {
+        if (!Array.isArray(rawStations) || !isValidLatLon(lat, lon)) return null;
+
+        let best = null;
+        let bestDist = Infinity;
+
+        for (const station of rawStations) {
+            if (!station || typeof station !== 'object') continue;
+            const sLat = parseCoordinate(station['Latitud'], 90);
+            const sLon = parseCoordinate(station['Longitud (WGS84)'], 180);
+            if (sLat === null || sLon === null) continue;
+
+            const dist = calculateDistance(lat, lon, sLat, sLon);
+            if (dist < bestDist) {
+                bestDist = dist;
+                best = station;
+            }
+        }
+
+        if (!best || bestDist > maxRadiusKm) return null;
+
+        return {
+            municipio: typeof best['Municipio'] === 'string' ? best['Municipio'].trim() : '',
+            provincia: typeof best['Provincia'] === 'string' ? best['Provincia'].trim() : '',
+            cp: typeof best['C.P.'] === 'string' ? best['C.P.'].trim() : '',
+            distanceKm: bestDist
+        };
+    }
+
+    /**
      * Creates a lightweight in-memory TTL cache for downloaded station payloads.
      */
     function createStationCache({ ttlMs = DEFAULT_CACHE_TTL_MS, nowFn = () => Date.now() } = {}) {
@@ -422,6 +614,9 @@
         buildNavigationLinks,
         readJsonResponseWithProgress,
         fetchStationsWithFallback,
-        createStationCache
+        createStationCache,
+        fetchPublicIpLocation,
+        resolveBestLocation,
+        findNearestLocality
     };
 }));

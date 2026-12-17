@@ -6,7 +6,9 @@ const assert = require('node:assert/strict');
 const {
     createStationCardElement,
     classifyGeolocationError,
-    formatResultsCountText
+    formatResultsCountText,
+    isMobileGpsDevice,
+    formatLocationSummaryText
 } = require('../app.js');
 
 function createStubElement(tag) {
@@ -164,4 +166,49 @@ test('formatResultsCountText handles singular, plural, and truncated totals in S
     assert.equal(formatResultsCountText(1, 1, 'en'), 'Found 1 gas station');
     assert.equal(formatResultsCountText(12, 12, 'en'), 'Found 12 gas stations');
     assert.equal(formatResultsCountText(30, 84, 'en'), 'Showing 30 of 84 gas stations');
+});
+
+test('isMobileGpsDevice distinguishes desktop PCs from GPS-capable mobile devices', () => {
+    const desktopMatchMedia = () => ({ matches: false });
+    const coarseMatchMedia = () => ({ matches: true });
+
+    assert.equal(
+        isMobileGpsDevice({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0' }, desktopMatchMedia),
+        false
+    );
+    assert.equal(
+        isMobileGpsDevice({ userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile' }, coarseMatchMedia),
+        true
+    );
+    assert.equal(
+        isMobileGpsDevice({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' }, coarseMatchMedia),
+        true
+    );
+    assert.equal(
+        isMobileGpsDevice({ userAgent: 'CustomBrowser', userAgentData: { mobile: true } }, desktopMatchMedia),
+        true
+    );
+});
+
+test('formatLocationSummaryText formats Spanish and English location badges with locality and accuracy', () => {
+    const gpsSummary = formatLocationSummaryText(
+        { source: 'gps', accuracy: 18.4, city: '', region: '' },
+        { municipio: 'Mataró', provincia: 'BARCELONA' },
+        'es'
+    );
+    assert.equal(gpsSummary, '📍 Ubicación: Mataró (BARCELONA) · GPS (±18 m)');
+
+    const ipSummary = formatLocationSummaryText(
+        { source: 'ip', accuracy: null, city: 'Mataro', region: 'Catalunya' },
+        { municipio: 'Mataró', provincia: 'BARCELONA' },
+        'es'
+    );
+    assert.equal(ipSummary, '📍 Ubicación: Mataró (BARCELONA) · IP pública');
+
+    const manualSummaryEn = formatLocationSummaryText(
+        { source: 'browser', accuracy: 45, city: '', region: '' },
+        { municipio: 'Mataró', provincia: 'BARCELONA' },
+        'en'
+    );
+    assert.equal(manualSummaryEn, '📍 Location: Mataró (BARCELONA) · Browser (±45 m)');
 });

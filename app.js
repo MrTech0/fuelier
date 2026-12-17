@@ -134,6 +134,58 @@
     };
 
     /**
+     * Detects mobile/tablet devices expected to carry integrated GNSS/GPS hardware.
+     */
+    function isMobileGpsDevice(nav = typeof navigator !== 'undefined' ? navigator : null, matchMediaFn = typeof window !== 'undefined' ? window.matchMedia.bind(window) : null) {
+        if (!nav) return false;
+        if (nav.userAgentData?.mobile === true) return true;
+        if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(nav.userAgent || '')) {
+            return true;
+        }
+        if (typeof matchMediaFn === 'function' && matchMediaFn('(pointer: coarse)').matches && (nav.maxTouchPoints ?? 0) > 0) {
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Formats the active detected location summary with resolved locality and precision badge.
+     */
+    function formatLocationSummaryText(loc, locality, lang) {
+        const prefix = lang === 'en' ? '📍 Location:' : '📍 Ubicación:';
+        let placeLabel = '';
+        if (loc?.label) {
+            placeLabel = loc.label;
+        } else if (locality?.municipio) {
+            placeLabel = locality.provincia
+                ? `${locality.municipio} (${locality.provincia})`
+                : locality.municipio;
+        } else if (loc?.city) {
+            placeLabel = loc.region ? `${loc.city} (${loc.region})` : loc.city;
+        } else if (Number.isFinite(loc?.lat) && Number.isFinite(loc?.lon)) {
+            placeLabel = `${loc.lat.toFixed(4)}, ${loc.lon.toFixed(4)}`;
+        }
+
+        const formatAccuracy = (acc) => {
+            if (!Number.isFinite(acc) || acc <= 0) return '';
+            if (acc >= 1000) return ` (±${(acc / 1000).toFixed(1)} km)`;
+            return ` (±${Math.round(acc)} m)`;
+        };
+
+        let sourceBadge = 'Manual';
+        if (loc?.source === 'gps') {
+            sourceBadge = `GPS${formatAccuracy(loc.accuracy)}`;
+        } else if (loc?.source === 'browser') {
+            const label = lang === 'en' ? 'Browser' : 'Navegador';
+            sourceBadge = `${label}${formatAccuracy(loc.accuracy)}`;
+        } else if (loc?.source === 'ip') {
+            sourceBadge = lang === 'en' ? 'Public IP' : 'IP pública';
+        }
+
+        return `${prefix} ${placeLabel} · ${sourceBadge}`;
+    }
+
+    /**
      * Maps GeolocationPositionError codes to localized status message keys.
      */
     function classifyGeolocationError(error) {
@@ -393,6 +445,8 @@
 
     function initFuelierApp() {
         const btnLocation = document.getElementById('btn-location');
+        const locationBanner = document.getElementById('location-banner');
+        const locationSummary = document.getElementById('location-summary');
         const statusMessage = document.getElementById('status-message');
         const downloadProgress = document.getElementById('download-progress');
         const resultsContainer = document.getElementById('results');
@@ -419,9 +473,12 @@
 
         const mediaQuery = window.matchMedia('(max-width: 768px)');
         const stationCache = Core.createStationCache();
+        const ipLocationCache = Core.createStationCache({ ttlMs: 5 * 60 * 1000 });
         let currentView = mediaQuery.matches ? 'list' : 'grid';
         let currentLang = getPreferredLanguage();
         let allStations = [];
+        let currentLocationState = null;
+        let currentNearestLocality = null;
         let hasAttemptedSearch = false;
         let lastStatusState = null;
         let documentClickListenerBound = false;
@@ -506,6 +563,10 @@
 
             if (lastStatusState) {
                 setStatus(lastStatusState.key, lastStatusState);
+            }
+
+            if (currentLocationState) {
+                renderLocationBanner();
             }
 
             if (hasAttemptedSearch) {
@@ -807,100 +868,142 @@
             });
         }
 
-        async function getUserCoordinatesWithRetry() {
+        async function getBrowserPositionWithRetry() {
+            if (!navigator.geolocation) {
+                const unsupported = new Error('Geolocation not supported');
+                unsupported.code = 2;
+                throw unsupported;
+            }
+
             try {
+                // Force fresh reading (maximumAge: 0) so stale OS cache does not persist.
                 return await requestPosition({
                     enableHighAccuracy: true,
                     timeout: 8000,
-                    maximumAge: 60000
+                    maximumAge: 0
                 });
             } catch (firstErr) {
-                // Retry once without high-accuracy GPS when signal is unavailable or times out.
                 if (firstErr && (firstErr.code === 2 || firstErr.code === 3)) {
                     return requestPosition({
                         enableHighAccuracy: false,
-                        timeout: 10000,
-                        maximumAge: 300000
+                        timeout: 8000,
+                        maximumAge: 0
                     });
                 }
                 throw firstErr;
             }
         }
 
-        async function getUserLocation() {
-            if (!navigator.geolocation) {
-                setStatus('statusNoGeolocation', { tone: 'error' });
-                return;
-            }
+        function renderLocationBanner() {
+            if (!locationBanner || !locationSummary || !currentLocationState) return;
+            locationBanner.classList.remove('hidden');
+            locationSummary.textContent = formatLocationSummaryText(
+                currentLocationState,
+                currentNearestLocality,
+                currentLang
+            );
+        }
 
+        async function ensureStationsPayload() {
+            let payload = stationCache.get();
+            if (payload) return payload;
+
+            setStatus('statusStartingDownload', { tone: 'neutral', liveMode: 'polite' });
+            payload = await Core.fetchStationsWithFallback({
+                onProgress: ({ percent, loadedMB, totalMB }) => {
+                    showProgress(percent, Number(totalMB) > 0);
+                    setStatus('statusDownloading', {
+                        args: [percent, loadedMB, totalMB],
+                        tone: 'neutral',
+                        liveMode: 'off'
+                    });
+                },
+                onFallback: () => {
+                    hideProgress();
+                    setStatus('statusFallbackDownload', { tone: 'warning', liveMode: 'polite' });
+                },
+                onProcessing: () => {
+                    hideProgress();
+                    setStatus('statusProcessing', { tone: 'neutral', liveMode: 'off' });
+                }
+            });
+            stationCache.set(payload);
+            return payload;
+        }
+
+        function renderForResolvedLocation(payload, resolvedLocation) {
+            setStatus('statusCalculating', { tone: 'neutral', liveMode: 'off' });
+            currentLocationState = resolvedLocation;
+            currentNearestLocality = Core.findNearestLocality(
+                payload.rawStations,
+                resolvedLocation.lat,
+                resolvedLocation.lon
+            );
+
+            allStations = Core.normalizeStations(
+                payload.rawStations,
+                resolvedLocation.lat,
+                resolvedLocation.lon
+            );
+            hasAttemptedSearch = true;
+            filtersSection.classList.remove('hidden');
+            renderLocationBanner();
+            applyFilters();
+
+            if (payload.source === 'historical') {
+                setStatus('statusSuccessHistorical', {
+                    args: [payload.dateLabel],
+                    tone: 'warning',
+                    liveMode: 'polite'
+                });
+            } else {
+                setStatus('statusSuccess', { tone: 'success', liveMode: 'polite' });
+            }
+        }
+
+        function handleStationFetchFailure(error) {
+            console.error(error);
+            const statusKey = error instanceof Core.StationFetchError
+                ? ({
+                    timeout: 'statusErrorTimeout',
+                    empty: 'statusErrorEmpty',
+                    'invalid-data': 'statusErrorInvalid'
+                }[error.kind] || 'statusError')
+                : 'statusError';
+
+            setStatus(statusKey, { tone: 'error', liveMode: 'polite' });
+        }
+
+        async function getCachedPublicIpLocation() {
+            const cached = ipLocationCache.get();
+            if (cached) return cached;
+            const fetched = await Core.fetchPublicIpLocation();
+            if (fetched) ipLocationCache.set(fetched);
+            return fetched;
+        }
+
+        async function getUserLocation() {
             btnLocation.disabled = true;
             setStatus('statusGettingLocation', { tone: 'neutral', liveMode: 'polite' });
 
-            let position;
+            let resolvedLocation;
             try {
-                position = await getUserCoordinatesWithRetry();
+                resolvedLocation = await Core.resolveBestLocation({
+                    isMobile: isMobileGpsDevice(),
+                    getBrowserPosition: getBrowserPositionWithRetry,
+                    fetchIpLocation: getCachedPublicIpLocation
+                });
             } catch (geoError) {
                 btnLocation.disabled = false;
                 setStatus(classifyGeolocationError(geoError), { tone: 'error', liveMode: 'polite' });
                 return;
             }
 
-            await fetchAndRenderStations(position.coords.latitude, position.coords.longitude);
-        }
-
-        async function fetchAndRenderStations(userLat, userLon) {
             try {
-                let payload = stationCache.get();
-
-                if (!payload) {
-                    setStatus('statusStartingDownload', { tone: 'neutral', liveMode: 'polite' });
-                    payload = await Core.fetchStationsWithFallback({
-                        onProgress: ({ percent, loadedMB, totalMB }) => {
-                            showProgress(percent, Number(totalMB) > 0);
-                            setStatus('statusDownloading', {
-                                args: [percent, loadedMB, totalMB],
-                                tone: 'neutral',
-                                liveMode: 'off'
-                            });
-                        },
-                        onFallback: () => {
-                            hideProgress();
-                            setStatus('statusFallbackDownload', { tone: 'warning', liveMode: 'polite' });
-                        },
-                        onProcessing: () => {
-                            hideProgress();
-                            setStatus('statusProcessing', { tone: 'neutral', liveMode: 'off' });
-                        }
-                    });
-                    stationCache.set(payload);
-                }
-
-                setStatus('statusCalculating', { tone: 'neutral', liveMode: 'off' });
-                allStations = Core.normalizeStations(payload.rawStations, userLat, userLon);
-                hasAttemptedSearch = true;
-                filtersSection.classList.remove('hidden');
-                applyFilters();
-
-                if (payload.source === 'historical') {
-                    setStatus('statusSuccessHistorical', {
-                        args: [payload.dateLabel],
-                        tone: 'warning',
-                        liveMode: 'polite'
-                    });
-                } else {
-                    setStatus('statusSuccess', { tone: 'success', liveMode: 'polite' });
-                }
+                const payload = await ensureStationsPayload();
+                renderForResolvedLocation(payload, resolvedLocation);
             } catch (error) {
-                console.error(error);
-                const statusKey = error instanceof Core.StationFetchError
-                    ? ({
-                        timeout: 'statusErrorTimeout',
-                        empty: 'statusErrorEmpty',
-                        'invalid-data': 'statusErrorInvalid'
-                    }[error.kind] || 'statusError')
-                    : 'statusError';
-
-                setStatus(statusKey, { tone: 'error', liveMode: 'polite' });
+                handleStationFetchFailure(error);
             } finally {
                 hideProgress();
                 btnLocation.disabled = false;
@@ -937,6 +1040,8 @@
         createStationCardElement,
         classifyGeolocationError,
         formatResultsCountText,
+        isMobileGpsDevice,
+        formatLocationSummaryText,
         initFuelierApp
     };
 }));
