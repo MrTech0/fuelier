@@ -14,6 +14,9 @@ const {
     filterAndSortStations,
     formatStationPrice,
     buildNavigationLinks,
+    getStationMarkerPrice,
+    formatMarkerPriceLabel,
+    computeMapBounds,
     readJsonResponseWithProgress,
     fetchStationsWithFallback,
     StationFetchError,
@@ -583,4 +586,60 @@ test('findNearestLocality identifies closest Spanish municipality and province f
     const nearestMataro = findNearestLocality(raw, 41.54, 2.44);
     assert.equal(nearestMataro.municipio, 'Mataró');
     assert.equal(nearestMataro.provincia, 'BARCELONA');
+});
+
+test('getStationMarkerPrice picks the right fuel price, preserves 0, and returns null when missing', () => {
+    const both = { price95: 1.529, priceDiesel: 1.419 };
+    assert.equal(getStationMarkerPrice(both, 'gasolina'), 1.529);
+    assert.equal(getStationMarkerPrice(both, 'diesel'), 1.419);
+    assert.equal(getStationMarkerPrice(both, 'all'), 1.419);
+
+    const zeroGas = { price95: 0, priceDiesel: 1.5 };
+    assert.equal(getStationMarkerPrice(zeroGas, 'gasolina'), 0);
+    assert.equal(getStationMarkerPrice(zeroGas, 'all'), 0);
+
+    const dieselOnly = { price95: null, priceDiesel: 1.389 };
+    assert.equal(getStationMarkerPrice(dieselOnly, 'all'), 1.389);
+    assert.equal(getStationMarkerPrice(dieselOnly, 'gasolina'), null);
+
+    const none = { price95: null, priceDiesel: null };
+    assert.equal(getStationMarkerPrice(none, 'all'), null);
+    assert.equal(getStationMarkerPrice(null, 'all'), null);
+});
+
+test('formatMarkerPriceLabel formats compact localized prices, preserves 0, and uses fallback when missing', () => {
+    assert.equal(formatMarkerPriceLabel(1.459, 'es'), '1,459\u00A0€');
+    assert.equal(formatMarkerPriceLabel(1.459, 'en'), '1.459\u00A0€');
+    assert.equal(formatMarkerPriceLabel(0, 'es'), '0,000\u00A0€');
+    assert.equal(formatMarkerPriceLabel(0, 'en'), '0.000\u00A0€');
+    assert.equal(formatMarkerPriceLabel(null, 'es'), '—');
+    assert.equal(formatMarkerPriceLabel(Number.NaN, 'es', 'N/D'), 'N/D');
+    assert.equal(formatMarkerPriceLabel(Infinity, 'en'), '—');
+});
+
+test('computeMapBounds validates user and station coordinates and handles 0/1/many points', () => {
+    assert.equal(computeMapBounds(null, []), null);
+    assert.equal(computeMapBounds({ lat: 999, lon: 2 }, []), null);
+
+    assert.deepEqual(
+        computeMapBounds({ lat: 41.54, lon: 2.44 }, []),
+        { center: [41.54, 2.44], points: [[41.54, 2.44]] }
+    );
+
+    assert.deepEqual(
+        computeMapBounds(
+            { lat: 41.54, lon: 2.44 },
+            [
+                { lat: 41.55, lon: 2.45 },
+                { lat: null, lon: 2.46 },
+                { lat: 41.56, lon: 999 }
+            ]
+        ),
+        { center: [41.54, 2.44], points: [[41.54, 2.44], [41.55, 2.45]] }
+    );
+
+    assert.deepEqual(
+        computeMapBounds(null, [{ lat: 40.42, lon: -3.7 }, { lat: 40.43, lon: -3.69 }]),
+        { center: [40.42, -3.7], points: [[40.42, -3.7], [40.43, -3.69]] }
+    );
 });

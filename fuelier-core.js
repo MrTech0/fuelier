@@ -243,6 +243,52 @@
     }
 
     /**
+     * Returns the numeric price displayed on a station map marker for the selected fuel filter.
+     */
+    function getStationMarkerPrice(station, fuelType = 'all') {
+        if (!station || typeof station !== 'object') return null;
+        const price = getComparablePrice(station, fuelType);
+        return Number.isFinite(price) ? price : null;
+    }
+
+    /**
+     * Formats a compact price label for a map marker pin while preserving 0.
+     */
+    function formatMarkerPriceLabel(price, lang, fallbackLabel = '—') {
+        if (price === null || !Number.isFinite(price)) return fallbackLabel;
+        const fixed = price.toFixed(3);
+        const formatted = lang === 'es' ? fixed.replace('.', ',') : fixed;
+        return `${formatted}\u00A0€`;
+    }
+
+    /**
+     * Builds validated map center and bounding points from user location and station markers.
+     */
+    function computeMapBounds(userLocation, stations) {
+        const points = [];
+        let userCenter = null;
+
+        if (userLocation && isValidLatLon(userLocation.lat, userLocation.lon)) {
+            userCenter = [userLocation.lat, userLocation.lon];
+            points.push(userCenter);
+        }
+
+        if (Array.isArray(stations)) {
+            for (const station of stations) {
+                if (station && isValidLatLon(station.lat, station.lon)) {
+                    points.push([station.lat, station.lon]);
+                }
+            }
+        }
+
+        if (points.length === 0) return null;
+        return {
+            center: userCenter || points[0],
+            points
+        };
+    }
+
+    /**
      * Builds encoded web URLs and mobile deep links for map navigation providers.
      */
     function buildNavigationLinks(lat, lon) {
@@ -613,6 +659,9 @@
         normalizeStations,
         filterAndSortStations,
         formatStationPrice,
+        getStationMarkerPrice,
+        formatMarkerPriceLabel,
+        computeMapBounds,
         buildNavigationLinks,
         readJsonResponseWithProgress,
         fetchStationsWithFallback,
