@@ -8,6 +8,9 @@ const {
     classifyGeolocationError,
     formatResultsCountText,
     isMobileGpsDevice,
+    detectDevicePlatform,
+    getAvailableNavProviders,
+    handleNavigationClick,
     formatLocationSummaryText
 } = require('../app.js');
 
@@ -211,4 +214,175 @@ test('formatLocationSummaryText formats Spanish and English location badges with
         'en'
     );
     assert.equal(manualSummaryEn, '📍 Location: Mataró (BARCELONA) · Browser (±45 m)');
+});
+
+test('detectDevicePlatform distinguishes Android, iPhone/iPad (including iPadOS desktop mode), and PC', () => {
+    const androidPhone = detectDevicePlatform(
+        { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Chrome/131.0.0.0' },
+        {}
+    );
+    assert.equal(androidPhone.deviceType, 'android');
+    assert.equal(androidPhone.isAndroid, true);
+    assert.equal(androidPhone.isIOS, false);
+    assert.equal(androidPhone.isMobile, true);
+
+    const androidHint = detectDevicePlatform(
+        { userAgent: 'CustomUA', userAgentData: { platform: 'Android' } },
+        {}
+    );
+    assert.equal(androidHint.deviceType, 'android');
+    assert.equal(androidHint.isAndroid, true);
+
+    const iPhone = detectDevicePlatform(
+        { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15' },
+        {}
+    );
+    assert.equal(iPhone.deviceType, 'ios');
+    assert.equal(iPhone.isIOS, true);
+    assert.equal(iPhone.isAndroid, false);
+    assert.equal(iPhone.isMobile, true);
+    assert.equal(iPhone.isApplePlatform, true);
+
+    const iPadDesktopMode = detectDevicePlatform(
+        { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15', maxTouchPoints: 5 },
+        {}
+    );
+    assert.equal(iPadDesktopMode.deviceType, 'ios');
+    assert.equal(iPadDesktopMode.isIOS, true);
+    assert.equal(iPadDesktopMode.isMobile, true);
+
+    const windowsTouchPc = detectDevicePlatform(
+        { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0', maxTouchPoints: 10 },
+        {}
+    );
+    assert.equal(windowsTouchPc.deviceType, 'desktop');
+    assert.equal(windowsTouchPc.isMobile, false);
+    assert.equal(windowsTouchPc.isApplePlatform, false);
+
+    const macDesktop = detectDevicePlatform(
+        { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15', maxTouchPoints: 0 },
+        {}
+    );
+    assert.equal(macDesktop.deviceType, 'desktop');
+    assert.equal(macDesktop.isMobile, false);
+    assert.equal(macDesktop.isApplePlatform, true);
+});
+
+test('getAvailableNavProviders hides Apple Maps on Android and keeps all 3 on iOS and PC', () => {
+    assert.deepEqual(getAvailableNavProviders({ deviceType: 'android', isAndroid: true }), ['google', 'waze']);
+    assert.deepEqual(getAvailableNavProviders({ deviceType: 'ios', isIOS: true }), ['google', 'waze', 'apple']);
+    assert.deepEqual(getAvailableNavProviders({ deviceType: 'desktop', isAndroid: false }), ['google', 'waze', 'apple']);
+});
+
+test('createStationCardElement on Android renders only Google Maps and Waze with explicit intent:// links and no target=_blank', () => {
+    const doc = createStubDocument();
+    const card = createStationCardElement(
+        doc,
+        {
+            id: '20',
+            name: 'BALLENOIL',
+            address: 'AV. MARESME 10',
+            lat: 41.5381,
+            lon: 2.4445,
+            distance: 0.9,
+            price95: 1.459,
+            priceDiesel: 1.389
+        },
+        {
+            lang: 'es',
+            selectedFuel: 'all',
+            labels: sampleLabels,
+            platform: { deviceType: 'android', isAndroid: true, isIOS: false, isMobile: true, isApplePlatform: false }
+        }
+    );
+
+    const navButtons = card.children[2].children[0];
+    assert.equal(navButtons.children.length, 2);
+
+    const [googleBtn, wazeBtn] = navButtons.children;
+    assert.equal(googleBtn.className, 'btn-nav btn-nav-google');
+    assert.equal(
+        googleBtn.getAttribute('href'),
+        'intent://www.google.com/maps/dir/?api=1&destination=41.5381%2C2.4445&travelmode=driving&dir_action=navigate#Intent;scheme=https;package=com.google.android.apps.maps;end'
+    );
+    assert.equal(googleBtn.getAttribute('target'), null);
+
+    assert.equal(wazeBtn.className, 'btn-nav btn-nav-waze');
+    assert.equal(
+        wazeBtn.getAttribute('href'),
+        'intent://waze.com/ul?ll=41.5381%2C2.4445&navigate=yes#Intent;scheme=https;package=com.waze;end'
+    );
+    assert.equal(wazeBtn.getAttribute('target'), null);
+});
+
+test('createStationCardElement on iPhone renders all 3 providers with native app schemes and no target=_blank', () => {
+    const doc = createStubDocument();
+    const card = createStationCardElement(
+        doc,
+        {
+            id: '21',
+            name: 'REPSOL',
+            address: 'CL MAYOR 5',
+            lat: 41.5381,
+            lon: 2.4445,
+            distance: 1.2,
+            price95: 1.529,
+            priceDiesel: 1.419
+        },
+        {
+            lang: 'es',
+            selectedFuel: 'all',
+            labels: sampleLabels,
+            platform: { deviceType: 'ios', isAndroid: false, isIOS: true, isMobile: true, isApplePlatform: true }
+        }
+    );
+
+    const navButtons = card.children[2].children[0];
+    assert.equal(navButtons.children.length, 3);
+
+    const [googleBtn, wazeBtn, appleBtn] = navButtons.children;
+    assert.equal(googleBtn.getAttribute('href'), 'comgooglemaps://?daddr=41.5381,2.4445&directionsmode=driving');
+    assert.equal(wazeBtn.getAttribute('href'), 'waze://?ll=41.5381,2.4445&navigate=yes');
+    assert.equal(appleBtn.getAttribute('href'), 'maps://?daddr=41.5381,2.4445');
+    for (const btn of navButtons.children) {
+        assert.equal(btn.getAttribute('target'), null);
+    }
+});
+
+test('handleNavigationClick never opens a web fallback tab on mobile and opens maps:// on macOS desktop', () => {
+    const station = { lat: 41.5381, lon: 2.4445 };
+    let defaultPrevented = false;
+    let openedUrl = null;
+    let assignedLocation = null;
+
+    const fakeEvent = {
+        preventDefault() {
+            defaultPrevented = true;
+        }
+    };
+    const fakeWindow = {
+        location: {
+            get href() { return assignedLocation; },
+            set href(val) { assignedLocation = val; }
+        },
+        open(url) {
+            openedUrl = url;
+        }
+    };
+
+    handleNavigationClick('google', station, fakeEvent, {
+        platform: { deviceType: 'android', isAndroid: true, isIOS: false, isMobile: true, isApplePlatform: false },
+        win: fakeWindow
+    });
+    assert.equal(defaultPrevented, false);
+    assert.equal(openedUrl, null);
+    assert.equal(assignedLocation, null);
+
+    handleNavigationClick('apple', station, fakeEvent, {
+        platform: { deviceType: 'desktop', isAndroid: false, isIOS: false, isMobile: false, isApplePlatform: true },
+        win: fakeWindow
+    });
+    assert.equal(defaultPrevented, true);
+    assert.equal(assignedLocation, 'maps://?daddr=41.5381,2.4445');
+    assert.equal(openedUrl, null);
 });

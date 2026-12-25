@@ -397,6 +397,16 @@ test('buildNavigationLinks creates encoded web and deep-link URLs for Google Map
     assert.equal(links.waze.app, 'waze://?ll=40.4168,-3.7038&navigate=yes');
     assert.equal(links.apple.web, 'https://maps.apple.com/?daddr=40.4168%2C-3.7038');
     assert.equal(links.apple.app, 'maps://?daddr=40.4168,-3.7038');
+    assert.equal(
+        links.google.androidIntent,
+        'intent://www.google.com/maps/dir/?api=1&destination=40.4168%2C-3.7038&travelmode=driving&dir_action=navigate#Intent;scheme=https;package=com.google.android.apps.maps;end'
+    );
+    assert.equal(
+        links.waze.androidIntent,
+        'intent://waze.com/ul?ll=40.4168%2C-3.7038&navigate=yes#Intent;scheme=https;package=com.waze;end'
+    );
+    assert.ok(!links.google.androidIntent.includes('browser_fallback_url'));
+    assert.ok(!links.waze.androidIntent.includes('browser_fallback_url'));
 });
 
 test('fetchPublicIpLocation queries geojs.io first and falls back to ipwho.is on failure', async () => {

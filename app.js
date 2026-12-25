@@ -233,12 +233,14 @@
         return li;
     }
 
-    function createNavAnchor(doc, { href, className, title, iconSrc, iconAlt, onClick }) {
+    function createNavAnchor(doc, { href, openInNewTab, className, title, iconSrc, iconAlt, onClick }) {
         const anchor = doc.createElement('a');
         anchor.className = `btn-nav ${className}`;
         anchor.setAttribute('href', href);
-        anchor.setAttribute('target', '_blank');
-        anchor.setAttribute('rel', 'noopener noreferrer');
+        if (openInNewTab) {
+            anchor.setAttribute('target', '_blank');
+            anchor.setAttribute('rel', 'noopener noreferrer');
+        }
         anchor.setAttribute('title', title);
         anchor.setAttribute('aria-label', title);
 
@@ -259,10 +261,65 @@
         return anchor;
     }
 
+    const DESKTOP_PLATFORM = {
+        deviceType: 'desktop',
+        isIOS: false,
+        isAndroid: false,
+        isMobile: false,
+        isApplePlatform: false
+    };
+
+    /**
+     * Classifies the active device as android, ios (including iPadOS desktop mode), or desktop PC.
+     */
+    function detectDevicePlatform(
+        nav = typeof navigator !== 'undefined' ? navigator : null,
+        win = typeof window !== 'undefined' ? window : null
+    ) {
+        if (!nav) return { ...DESKTOP_PLATFORM };
+        const ua = nav.userAgent || '';
+        const platformHint = nav.userAgentData?.platform || '';
+        const isAndroid = /^android$/i.test(platformHint) || /Android/i.test(ua);
+        const isIPadOSDesktopMode = !isAndroid && /Macintosh/i.test(ua) && (nav.maxTouchPoints ?? 0) > 1;
+        const isIOS = !isAndroid && ((/iPad|iPhone|iPod/i.test(ua) && !win?.MSStream) || isIPadOSDesktopMode);
+        const isApplePlatform = isIOS || /Mac/i.test(platformHint) || /Macintosh/i.test(ua);
+        const deviceType = isAndroid ? 'android' : (isIOS ? 'ios' : 'desktop');
+        return {
+            deviceType,
+            isIOS,
+            isAndroid,
+            isMobile: isIOS || isAndroid,
+            isApplePlatform
+        };
+    }
+
+    /**
+     * Returns navigation provider keys available on the detected platform.
+     */
+    function getAvailableNavProviders(platform = DESKTOP_PLATFORM) {
+        if (platform?.isAndroid || platform?.deviceType === 'android') {
+            return ['google', 'waze'];
+        }
+        return ['google', 'waze', 'apple'];
+    }
+
+    function resolveNavHref(providerKey, links, platform) {
+        if (platform?.isAndroid || platform?.deviceType === 'android') {
+            if (providerKey === 'google') return links.google.androidIntent;
+            if (providerKey === 'waze') return links.waze.androidIntent;
+        }
+        if (platform?.isIOS || platform?.deviceType === 'ios') {
+            if (providerKey === 'google') return links.google.ios;
+            if (providerKey === 'waze') return links.waze.app;
+            if (providerKey === 'apple') return links.apple.app;
+        }
+        return links[providerKey].web;
+    }
+
     /**
      * Builds a station card DOM element using safe text nodes only (never innerHTML).
      */
-    function createStationCardElement(doc, station, { lang, selectedFuel, labels, onNavigate }) {
+    function createStationCardElement(doc, station, { lang, selectedFuel, labels, platform = DESKTOP_PLATFORM, onNavigate }) {
         const card = doc.createElement('article');
         card.className = 'card';
 
@@ -317,36 +374,38 @@
         navButtons.className = 'nav-buttons';
 
         const links = Core.buildNavigationLinks(station.lat, station.lon);
-        const providers = [
-            {
+        const providerMeta = {
+            google: {
                 key: 'google',
-                href: links.google.web,
                 className: 'btn-nav-google',
                 title: labels.navGoogleMaps,
                 iconSrc: 'assets/google-maps.svg',
                 iconAlt: 'Google Maps'
             },
-            {
+            waze: {
                 key: 'waze',
-                href: links.waze.web,
                 className: 'btn-nav-waze',
                 title: labels.navWaze,
                 iconSrc: 'assets/waze.svg',
                 iconAlt: 'Waze'
             },
-            {
+            apple: {
                 key: 'apple',
-                href: links.apple.web,
                 className: 'btn-nav-apple',
                 title: labels.navAppleMaps,
                 iconSrc: 'assets/apple-maps.svg',
                 iconAlt: 'Apple Maps'
             }
-        ];
+        };
 
-        for (const provider of providers) {
+        const openInNewTab = !platform.isMobile;
+        for (const key of getAvailableNavProviders(platform)) {
+            const provider = providerMeta[key];
+            if (!provider) continue;
             navButtons.appendChild(createNavAnchor(doc, {
                 ...provider,
+                href: resolveNavHref(key, links, platform),
+                openInNewTab,
                 onClick: (event) => {
                     if (typeof onNavigate === 'function') {
                         onNavigate(provider.key, station, event);
@@ -360,50 +419,19 @@
         return card;
     }
 
-    function detectDevicePlatform() {
-        const ua = navigator.userAgent || '';
-        const platformHint = navigator.userAgentData?.platform || '';
-        const isIOS = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
-        const isAndroid = /Android/.test(ua);
-        const isApplePlatform = isIOS || /Mac/i.test(platformHint) || /Macintosh/.test(ua);
-        return { isIOS, isAndroid, isMobile: isIOS || isAndroid, isApplePlatform };
-    }
+    /**
+     * Handles navigation anchor clicks without ever triggering a web fallback tab on mobile.
+     */
+    function handleNavigationClick(provider, station, event, options = {}) {
+        const platform = options.platform || detectDevicePlatform();
+        if (platform.isMobile) return;
 
-    function launchMobileDeepLinkWithWebFallback(deepLink, webLink) {
-        const start = Date.now();
-        window.location.href = deepLink;
-
-        setTimeout(() => {
-            if (document.hidden || document.webkitHidden) return;
-            if (Date.now() - start < 2000) {
-                window.open(webLink, '_blank', 'noopener,noreferrer');
-            }
-        }, 1500);
-    }
-
-    function handleNavigationClick(provider, station, event) {
-        const links = Core.buildNavigationLinks(station.lat, station.lon);
-        const platform = detectDevicePlatform();
-
-        if (provider === 'google') {
-            if (!platform.isMobile) return; // Let native <a target="_blank" rel="noopener noreferrer"> open.
+        if (provider === 'apple' && platform.isApplePlatform) {
+            const win = options.win || (typeof window !== 'undefined' ? window : null);
+            if (!win) return;
+            const links = Core.buildNavigationLinks(station.lat, station.lon);
             event.preventDefault();
-            const deepLink = platform.isIOS ? links.google.ios : links.google.android;
-            launchMobileDeepLinkWithWebFallback(deepLink, links.google.web);
-            return;
-        }
-
-        if (provider === 'waze') {
-            if (!platform.isMobile) return;
-            event.preventDefault();
-            launchMobileDeepLinkWithWebFallback(links.waze.app, links.waze.web);
-            return;
-        }
-
-        if (provider === 'apple') {
-            if (!platform.isApplePlatform) return;
-            event.preventDefault();
-            window.location.href = links.apple.app;
+            win.location.href = links.apple.app;
         }
     }
 
@@ -841,10 +869,12 @@
 
             const labels = translations[currentLang];
             const selectedFuel = fuelTypeSelect.value;
+            const platform = detectDevicePlatform();
             const cards = stations.map((station) => createStationCardElement(document, station, {
                 lang: currentLang,
                 selectedFuel,
                 labels,
+                platform,
                 onNavigate: handleNavigationClick
             }));
 
@@ -1041,6 +1071,9 @@
         classifyGeolocationError,
         formatResultsCountText,
         isMobileGpsDevice,
+        detectDevicePlatform,
+        getAvailableNavProviders,
+        handleNavigationClick,
         formatLocationSummaryText,
         initFuelierApp
     };

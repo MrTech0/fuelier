@@ -252,11 +252,13 @@
             google: {
                 web: `https://www.google.com/maps/dir/?api=1&destination=${encodedCoords}`,
                 ios: `comgooglemaps://?daddr=${coords}&directionsmode=driving`,
-                android: `google.navigation:q=${coords}`
+                android: `google.navigation:q=${coords}`,
+                androidIntent: `intent://www.google.com/maps/dir/?api=1&destination=${encodedCoords}&travelmode=driving&dir_action=navigate#Intent;scheme=https;package=com.google.android.apps.maps;end`
             },
             waze: {
                 web: `https://waze.com/ul?ll=${encodedCoords}&navigate=yes`,
-                app: `waze://?ll=${coords}&navigate=yes`
+                app: `waze://?ll=${coords}&navigate=yes`,
+                androidIntent: `intent://waze.com/ul?ll=${encodedCoords}&navigate=yes#Intent;scheme=https;package=com.waze;end`
             },
             apple: {
                 web: `https://maps.apple.com/?daddr=${encodedCoords}`,
