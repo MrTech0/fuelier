@@ -823,8 +823,14 @@ body {
     height: 24px;
 }
 
+.map-price-marker:focus-visible,
+.user-location-marker:focus-visible {
+    outline: none;
+}
+
 .leaflet-container a:focus-visible,
-.map-price-marker:focus-visible {
+.map-price-marker:focus-visible .map-price-pin,
+.user-location-marker:focus-visible .user-location-pin {
     outline: 3px solid var(--primary-color);
     outline-offset: 2px;
 }

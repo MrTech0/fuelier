@@ -9,6 +9,8 @@ const {
     createNavButtonsElement,
     createStationPopupElement,
     createMarkerPinElement,
+    createUserMarkerPinElement,
+    shouldRunMapFrame,
     resolveViewModeForResize,
     classifyGeolocationError,
     formatResultsCountText,
@@ -506,10 +508,30 @@ test('createMarkerPinElement renders safe text and toggles cheapest modifier cla
     assert.equal(normalPin.className, 'map-price-pin');
     assert.equal(normalPin.textContent, '<script>1,499 €</script>');
     assert.equal(normalPin.children.length, 0);
+    assert.equal(normalPin.getAttribute('aria-label'), null);
 
-    const cheapestPin = createMarkerPinElement(doc, '1,299\u00A0€', { isCheapest: true });
+    const cheapestPin = createMarkerPinElement(doc, '1,299\u00A0€', {
+        isCheapest: true,
+        ariaLabel: 'BALLENOIL — 1,299\u00A0€'
+    });
     assert.equal(cheapestPin.className, 'map-price-pin map-price-pin--cheapest');
     assert.equal(cheapestPin.textContent, '1,299\u00A0€');
+    assert.equal(cheapestPin.getAttribute('aria-label'), 'BALLENOIL — 1,299\u00A0€');
+});
+
+test('createUserMarkerPinElement sets accessible role and label on user location marker', () => {
+    const doc = createStubDocument();
+    const userPin = createUserMarkerPinElement(doc, 'Tu ubicación');
+    assert.equal(userPin.className, 'user-location-pin');
+    assert.equal(userPin.getAttribute('role'), 'img');
+    assert.equal(userPin.getAttribute('aria-label'), 'Tu ubicación');
+});
+
+test('shouldRunMapFrame returns true only when map view is active and container is visible', () => {
+    assert.equal(shouldRunMapFrame('map', false), true);
+    assert.equal(shouldRunMapFrame('map', true), false);
+    assert.equal(shouldRunMapFrame('list', false), false);
+    assert.equal(shouldRunMapFrame('grid', false), false);
 });
 
 test('resolveViewModeForResize preserves map mode across breakpoints and switches grid/list otherwise', () => {

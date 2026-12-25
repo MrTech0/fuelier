@@ -473,11 +473,34 @@
     /**
      * Builds a safe DOM element for a station price pill rendered inside a Leaflet DivIcon.
      */
-    function createMarkerPinElement(doc, priceLabel, { isCheapest = false } = {}) {
+    function createMarkerPinElement(doc, priceLabel, { isCheapest = false, ariaLabel = '' } = {}) {
         const pin = doc.createElement('div');
         pin.className = isCheapest ? 'map-price-pin map-price-pin--cheapest' : 'map-price-pin';
         pin.textContent = priceLabel;
+        if (ariaLabel) {
+            pin.setAttribute('aria-label', ariaLabel);
+        }
         return pin;
+    }
+
+    /**
+     * Builds an accessible DOM element for the user location marker inside a Leaflet DivIcon.
+     */
+    function createUserMarkerPinElement(doc, label) {
+        const pin = doc.createElement('div');
+        pin.className = 'user-location-pin';
+        pin.setAttribute('role', 'img');
+        if (label) {
+            pin.setAttribute('aria-label', label);
+        }
+        return pin;
+    }
+
+    /**
+     * Returns true only when Map view is active and its container is visibly laid out.
+     */
+    function shouldRunMapFrame(currentView, isSectionHidden) {
+        return currentView === 'map' && !isSectionHidden;
     }
 
     /**
@@ -1044,8 +1067,7 @@
                     interactive: false
                 }).addTo(userLayer);
 
-                const userPinEl = document.createElement('div');
-                userPinEl.className = 'user-location-pin';
+                const userPinEl = createUserMarkerPinElement(document, labels.mapUserLocation);
                 const userIcon = window.L.divIcon({
                     className: 'user-location-marker',
                     html: userPinEl,
@@ -1054,12 +1076,12 @@
                 });
                 const userLabel = document.createElement('strong');
                 userLabel.textContent = labels.mapUserLocation;
-                window.L.marker([currentLocationState.lat, currentLocationState.lon], {
+                const userMarker = window.L.marker([currentLocationState.lat, currentLocationState.lon], {
                     icon: userIcon,
                     title: labels.mapUserLocation,
-                    alt: labels.mapUserLocation,
                     zIndexOffset: 250
                 }).bindPopup(userLabel).addTo(userLayer);
+                userMarker.getElement?.()?.setAttribute('aria-label', labels.mapUserLocation);
             }
 
             let cheapestPrice = Infinity;
@@ -1075,7 +1097,12 @@
                 const price = stationPrices[index];
                 const isCheapest = price !== null && price === cheapestPrice;
                 const priceLabel = Core.formatMarkerPriceLabel(price, currentLang);
-                const pinEl = createMarkerPinElement(document, priceLabel, { isCheapest });
+                const stationTitle = station.name || labels.unknownStation || '';
+                const markerAriaLabel = `${stationTitle} — ${priceLabel}`;
+                const pinEl = createMarkerPinElement(document, priceLabel, {
+                    isCheapest,
+                    ariaLabel: markerAriaLabel
+                });
                 const icon = window.L.divIcon({
                     className: 'map-price-marker',
                     html: pinEl,
@@ -1092,17 +1119,16 @@
                     onNavigate: handleNavigationClick
                 });
 
-                const stationTitle = station.name || labels.unknownStation || '';
-                window.L.marker([station.lat, station.lon], {
+                const stationMarker = window.L.marker([station.lat, station.lon], {
                     icon,
                     title: stationTitle,
-                    alt: `${stationTitle} — ${priceLabel}`,
                     zIndexOffset: isCheapest ? 600 : 0
                 }).bindPopup(popupEl, {
                     maxWidth: 280,
                     autoPanPaddingTopLeft: [16, 16],
                     autoPanPaddingBottomRight: [16, 56]
                 }).addTo(markersLayer);
+                stationMarker.getElement?.()?.setAttribute('aria-label', markerAriaLabel);
             });
 
             const bounds = Core.computeMapBounds(currentLocationState, stations);
@@ -1111,6 +1137,9 @@
                 : '';
 
             requestAnimationFrame(() => {
+                if (!shouldRunMapFrame(currentView, mapSection.classList.contains('hidden'))) {
+                    return;
+                }
                 map.invalidateSize();
                 if (!bounds || boundsKey === lastMapBoundsKey) return;
                 lastMapBoundsKey = boundsKey;
@@ -1330,6 +1359,8 @@
         createNavButtonsElement,
         createStationPopupElement,
         createMarkerPinElement,
+        createUserMarkerPinElement,
+        shouldRunMapFrame,
         resolveViewModeForResize,
         classifyGeolocationError,
         formatResultsCountText,
