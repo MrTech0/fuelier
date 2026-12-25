@@ -4,7 +4,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
+    DEFAULT_MAP_LIMIT,
     createStationCardElement,
+    createNavButtonsElement,
+    createStationPopupElement,
+    createMarkerPinElement,
+    resolveViewModeForResize,
     classifyGeolocationError,
     formatResultsCountText,
     isMobileGpsDevice,
@@ -385,4 +390,132 @@ test('handleNavigationClick never opens a web fallback tab on mobile and opens m
     assert.equal(defaultPrevented, true);
     assert.equal(assignedLocation, 'maps://?daddr=41.5381,2.4445');
     assert.equal(openedUrl, null);
+});
+
+test('DEFAULT_MAP_LIMIT is 200', () => {
+    assert.equal(DEFAULT_MAP_LIMIT, 200);
+});
+
+test('createStationPopupElement renders XSS payloads safely, preserves price 0, and respects platform buttons', () => {
+    const doc = createStubDocument();
+    const xssName = '<img src=x onerror="alert(1)">';
+    const xssAddress = '<script>window.hacked=true</script> C/ Mayor';
+    const androidPopup = createStationPopupElement(
+        doc,
+        {
+            id: '30',
+            name: xssName,
+            address: xssAddress,
+            lat: 41.5381,
+            lon: 2.4445,
+            distance: 0.75,
+            price95: 0,
+            priceDiesel: 1.389
+        },
+        {
+            lang: 'es',
+            selectedFuel: 'gasolina',
+            labels: sampleLabels,
+            platform: { deviceType: 'android', isAndroid: true, isIOS: false, isMobile: true, isApplePlatform: false }
+        }
+    );
+
+    assert.equal(androidPopup.className, 'map-popup');
+    const titleEl = androidPopup.children[0];
+    const distanceEl = androidPopup.children[1];
+    const addressEl = androidPopup.children[2];
+    const priceList = androidPopup.children[3];
+    const navButtons = androidPopup.children[4];
+
+    assert.equal(titleEl.textContent, xssName);
+    assert.equal(titleEl.children.length, 0);
+    assert.equal(distanceEl.textContent, '0.75 kilómetros');
+    assert.equal(addressEl.textContent, xssAddress);
+    assert.equal(addressEl.children.length, 0);
+    assert.equal(priceList.children.length, 1);
+    assert.ok(priceList.children[0].textContent.includes('0,000'));
+    assert.equal(navButtons.children.length, 2);
+    assert.ok(navButtons.children[0].getAttribute('href').startsWith('intent://www.google.com/maps/dir/'));
+    assert.equal(navButtons.children[0].getAttribute('target'), null);
+
+    const iosPopup = createStationPopupElement(
+        doc,
+        {
+            id: '31',
+            name: 'REPSOL',
+            address: 'AV. 1',
+            lat: 41.5381,
+            lon: 2.4445,
+            distance: 1.1,
+            price95: 1.5,
+            priceDiesel: 1.4
+        },
+        {
+            lang: 'es',
+            selectedFuel: 'all',
+            labels: sampleLabels,
+            platform: { deviceType: 'ios', isAndroid: false, isIOS: true, isMobile: true, isApplePlatform: true }
+        }
+    );
+    assert.equal(iosPopup.children[4].children.length, 3);
+    assert.equal(iosPopup.children[4].children[2].getAttribute('href'), 'maps://?daddr=41.5381,2.4445');
+    assert.equal(iosPopup.children[4].children[2].getAttribute('target'), null);
+
+    const pcPopup = createStationPopupElement(
+        doc,
+        {
+            id: '32',
+            name: 'CEPSA',
+            address: 'AV. 2',
+            lat: 41.5381,
+            lon: 2.4445,
+            distance: 2.0,
+            price95: 1.5,
+            priceDiesel: null
+        },
+        {
+            lang: 'es',
+            selectedFuel: 'all',
+            labels: sampleLabels,
+            platform: { deviceType: 'desktop', isAndroid: false, isIOS: false, isMobile: false, isApplePlatform: false }
+        }
+    );
+    assert.equal(pcPopup.children[4].children.length, 3);
+    assert.ok(pcPopup.children[4].children[0].getAttribute('href').startsWith('https://'));
+    assert.equal(pcPopup.children[4].children[0].getAttribute('target'), '_blank');
+    assert.equal(pcPopup.children[4].children[0].getAttribute('rel'), 'noopener noreferrer');
+});
+
+test('createNavButtonsElement produces the shared platform-aware nav button container', () => {
+    const doc = createStubDocument();
+    const container = createNavButtonsElement(
+        doc,
+        { lat: 41.5, lon: 2.4 },
+        {
+            labels: sampleLabels,
+            platform: { deviceType: 'android', isAndroid: true, isIOS: false, isMobile: true, isApplePlatform: false }
+        }
+    );
+    assert.equal(container.className, 'nav-buttons');
+    assert.equal(container.children.length, 2);
+});
+
+test('createMarkerPinElement renders safe text and toggles cheapest modifier class', () => {
+    const doc = createStubDocument();
+    const normalPin = createMarkerPinElement(doc, '<script>1,499 €</script>');
+    assert.equal(normalPin.className, 'map-price-pin');
+    assert.equal(normalPin.textContent, '<script>1,499 €</script>');
+    assert.equal(normalPin.children.length, 0);
+
+    const cheapestPin = createMarkerPinElement(doc, '1,299\u00A0€', { isCheapest: true });
+    assert.equal(cheapestPin.className, 'map-price-pin map-price-pin--cheapest');
+    assert.equal(cheapestPin.textContent, '1,299\u00A0€');
+});
+
+test('resolveViewModeForResize preserves map mode across breakpoints and switches grid/list otherwise', () => {
+    assert.equal(resolveViewModeForResize('map', true, true), 'map');
+    assert.equal(resolveViewModeForResize('map', false, false), 'map');
+    assert.equal(resolveViewModeForResize('grid', true, true), 'list');
+    assert.equal(resolveViewModeForResize('list', false, true), 'grid');
+    assert.equal(resolveViewModeForResize('list', false, false), 'list');
 });

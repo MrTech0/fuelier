@@ -16,6 +16,7 @@
     'use strict';
 
     const DEFAULT_RESULTS_LIMIT = 30;
+    const DEFAULT_MAP_LIMIT = 200;
     const SELECT_OPTION_ICONS = {
         all: '⛽',
         gasolina: '🟢',
@@ -316,31 +317,7 @@
         return links[providerKey].web;
     }
 
-    /**
-     * Builds a station card DOM element using safe text nodes only (never innerHTML).
-     */
-    function createStationCardElement(doc, station, { lang, selectedFuel, labels, platform = DESKTOP_PLATFORM, onNavigate }) {
-        const card = doc.createElement('article');
-        card.className = 'card';
-
-        const infoDiv = doc.createElement('div');
-        infoDiv.className = 'card-info';
-
-        const titleEl = doc.createElement('h2');
-        titleEl.textContent = station.name || labels.unknownStation || '';
-
-        const distanceEl = doc.createElement('div');
-        distanceEl.className = 'distance';
-        distanceEl.textContent = `${station.distance.toFixed(2)} ${labels.kilometers}`;
-
-        const addressEl = doc.createElement('p');
-        addressEl.className = 'address';
-        addressEl.textContent = station.address || '';
-
-        infoDiv.append(titleEl, distanceEl, addressEl);
-
-        const pricesDiv = doc.createElement('div');
-        pricesDiv.className = 'card-prices';
+    function createPriceListElement(doc, station, { lang, selectedFuel, labels }) {
         const priceList = doc.createElement('ul');
         priceList.className = 'price-list';
 
@@ -366,10 +343,13 @@
             ));
         }
 
-        pricesDiv.appendChild(priceList);
+        return priceList;
+    }
 
-        const navDiv = doc.createElement('div');
-        navDiv.className = 'card-nav';
+    /**
+     * Builds the platform-aware navigation buttons container shared by cards and map popups.
+     */
+    function createNavButtonsElement(doc, station, { labels, platform = DESKTOP_PLATFORM, onNavigate }) {
         const navButtons = doc.createElement('div');
         navButtons.className = 'nav-buttons';
 
@@ -414,9 +394,87 @@
             }));
         }
 
-        navDiv.appendChild(navButtons);
+        return navButtons;
+    }
+
+    /**
+     * Builds a station card DOM element using safe text nodes only (never innerHTML).
+     */
+    function createStationCardElement(doc, station, { lang, selectedFuel, labels, platform = DESKTOP_PLATFORM, onNavigate }) {
+        const card = doc.createElement('article');
+        card.className = 'card';
+
+        const infoDiv = doc.createElement('div');
+        infoDiv.className = 'card-info';
+
+        const titleEl = doc.createElement('h2');
+        titleEl.textContent = station.name || labels.unknownStation || '';
+
+        const distanceEl = doc.createElement('div');
+        distanceEl.className = 'distance';
+        distanceEl.textContent = `${station.distance.toFixed(2)} ${labels.kilometers}`;
+
+        const addressEl = doc.createElement('p');
+        addressEl.className = 'address';
+        addressEl.textContent = station.address || '';
+
+        infoDiv.append(titleEl, distanceEl, addressEl);
+
+        const pricesDiv = doc.createElement('div');
+        pricesDiv.className = 'card-prices';
+        pricesDiv.appendChild(createPriceListElement(doc, station, { lang, selectedFuel, labels }));
+
+        const navDiv = doc.createElement('div');
+        navDiv.className = 'card-nav';
+        navDiv.appendChild(createNavButtonsElement(doc, station, { labels, platform, onNavigate }));
+
         card.append(infoDiv, pricesDiv, navDiv);
         return card;
+    }
+
+    /**
+     * Builds a station map popup DOM element using safe text nodes only (never innerHTML).
+     */
+    function createStationPopupElement(doc, station, { lang, selectedFuel, labels, platform = DESKTOP_PLATFORM, onNavigate }) {
+        const popup = doc.createElement('div');
+        popup.className = 'map-popup';
+
+        const titleEl = doc.createElement('h3');
+        titleEl.className = 'map-popup-title';
+        titleEl.textContent = station.name || labels.unknownStation || '';
+
+        const distanceEl = doc.createElement('div');
+        distanceEl.className = 'distance';
+        distanceEl.textContent = `${station.distance.toFixed(2)} ${labels.kilometers}`;
+
+        const addressEl = doc.createElement('p');
+        addressEl.className = 'address';
+        addressEl.textContent = station.address || '';
+
+        const priceList = createPriceListElement(doc, station, { lang, selectedFuel, labels });
+        const navButtons = createNavButtonsElement(doc, station, { labels, platform, onNavigate });
+
+        popup.append(titleEl, distanceEl, addressEl, priceList, navButtons);
+        return popup;
+    }
+
+    /**
+     * Builds a safe DOM element for a station price pill rendered inside a Leaflet DivIcon.
+     */
+    function createMarkerPinElement(doc, priceLabel, { isCheapest = false } = {}) {
+        const pin = doc.createElement('div');
+        pin.className = isCheapest ? 'map-price-pin map-price-pin--cheapest' : 'map-price-pin';
+        pin.textContent = priceLabel;
+        return pin;
+    }
+
+    /**
+     * Determines the active view mode across viewport resizes while preserving map mode.
+     */
+    function resolveViewModeForResize(currentView, isMobileViewport, preferGrid) {
+        if (currentView === 'map') return 'map';
+        if (isMobileViewport) return 'list';
+        return preferGrid ? 'grid' : 'list';
     }
 
     /**
@@ -1067,7 +1125,12 @@
     }
 
     return {
+        DEFAULT_MAP_LIMIT,
         createStationCardElement,
+        createNavButtonsElement,
+        createStationPopupElement,
+        createMarkerPinElement,
+        resolveViewModeForResize,
         classifyGeolocationError,
         formatResultsCountText,
         isMobileGpsDevice,
