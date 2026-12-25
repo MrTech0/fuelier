@@ -45,8 +45,14 @@
             'sort-distance-desc': '📏 Distancia: más lejanas primero',
             'btn-view-grid': '⊞ Cuadrícula',
             'btn-view-list': '☰ Lista',
+            'btn-view-map': '🗺️ Mapa',
             viewGridTitle: 'Vista cuadrícula',
             viewListTitle: 'Vista lista',
+            viewMapTitle: 'Vista mapa',
+            mapSectionAriaLabel: 'Mapa de gasolineras',
+            mapCanvasAriaLabel: 'Mapa interactivo de gasolineras',
+            mapLoadError: '❌ No se pudo cargar el mapa. Comprueba tu conexión o utiliza la vista Lista o Cuadrícula.',
+            mapUserLocation: 'Tu ubicación',
             statusNoGeolocation: '❌ Tu navegador no soporta la geolocalización.',
             statusGettingLocation: '📍 Obteniendo tu ubicación...',
             statusStartingDownload: '📡 Iniciando descarga de gasolineras...',
@@ -99,8 +105,14 @@
             'sort-distance-desc': '📏 Distance: farthest first',
             'btn-view-grid': '⊞ Grid',
             'btn-view-list': '☰ List',
+            'btn-view-map': '🗺️ Map',
             viewGridTitle: 'Grid view',
             viewListTitle: 'List view',
+            viewMapTitle: 'Map view',
+            mapSectionAriaLabel: 'Gas stations map',
+            mapCanvasAriaLabel: 'Interactive gas stations map',
+            mapLoadError: '❌ Could not load the map. Check your connection or switch to List or Grid view.',
+            mapUserLocation: 'Your location',
             statusNoGeolocation: '❌ Your browser does not support geolocation.',
             statusGettingLocation: '📍 Obtaining your location...',
             statusStartingDownload: '📡 Starting download of gas stations...',
@@ -536,6 +548,9 @@
         const statusMessage = document.getElementById('status-message');
         const downloadProgress = document.getElementById('download-progress');
         const resultsContainer = document.getElementById('results');
+        const mapSection = document.getElementById('map-section');
+        const stationsMapEl = document.getElementById('stations-map');
+        const mapErrorEl = document.getElementById('map-error');
         const filtersSection = document.getElementById('filters');
 
         const fuelTypeSelect = document.getElementById('fuel-type');
@@ -547,6 +562,7 @@
         const resultsCount = document.getElementById('results-count');
         const btnViewGrid = document.getElementById('btn-view-grid');
         const btnViewList = document.getElementById('btn-view-list');
+        const btnViewMap = document.getElementById('btn-view-map');
 
         const btnLangEs = document.getElementById('btn-lang-es');
         const btnLangEn = document.getElementById('btn-lang-en');
@@ -561,6 +577,7 @@
         const stationCache = Core.createStationCache();
         const ipLocationCache = Core.createStationCache({ ttlMs: 5 * 60 * 1000 });
         let currentView = mediaQuery.matches ? 'list' : 'grid';
+        let preferDesktopGrid = true;
         let currentLang = getPreferredLanguage();
         let allStations = [];
         let currentLocationState = null;
@@ -568,6 +585,10 @@
         let hasAttemptedSearch = false;
         let lastStatusState = null;
         let documentClickListenerBound = false;
+        let leafletMap = null;
+        let userLayer = null;
+        let markersLayer = null;
+        let lastMapBoundsKey = '';
 
         function getPreferredLanguage() {
             try {
@@ -624,6 +645,8 @@
             if (langSwitcher) langSwitcher.setAttribute('aria-label', dict.langSwitcherAriaLabel);
             if (viewToggleGroup) viewToggleGroup.setAttribute('aria-label', dict.viewToggleAriaLabel);
             if (downloadProgress) downloadProgress.setAttribute('aria-label', dict.downloadProgressAriaLabel);
+            if (mapSection) mapSection.setAttribute('aria-label', dict.mapSectionAriaLabel);
+            if (stationsMapEl) stationsMapEl.setAttribute('aria-label', dict.mapCanvasAriaLabel);
 
             if (btnLangEs && btnLangEn) {
                 btnLangEs.classList.toggle('active', lang === 'es');
@@ -642,6 +665,8 @@
                     el.title = dict.viewGridTitle;
                 } else if (el.id === 'btn-view-list') {
                     el.title = dict.viewListTitle;
+                } else if (el.id === 'btn-view-map') {
+                    el.title = dict.viewMapTitle;
                 }
             });
 
@@ -881,25 +906,78 @@
             }
         }
 
+        function ensureMapInitialized() {
+            if (!mapSection || !stationsMapEl) return null;
+            if (typeof window.L === 'undefined' || !window.L || typeof window.L.map !== 'function') {
+                if (mapErrorEl) {
+                    mapErrorEl.textContent = translations[currentLang].mapLoadError;
+                    mapErrorEl.classList.remove('hidden');
+                }
+                stationsMapEl.classList.add('hidden');
+                return null;
+            }
+
+            if (mapErrorEl) mapErrorEl.classList.add('hidden');
+            stationsMapEl.classList.remove('hidden');
+
+            if (!leafletMap) {
+                leafletMap = window.L.map(stationsMapEl, { zoomControl: false });
+                window.L.control.zoom({ position: 'bottomleft' }).addTo(leafletMap);
+                window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    maxZoom: 19,
+                    attribution: '&copy; OpenStreetMap contributors'
+                }).addTo(leafletMap);
+                userLayer = window.L.layerGroup().addTo(leafletMap);
+                markersLayer = window.L.layerGroup().addTo(leafletMap);
+            }
+
+            return leafletMap;
+        }
+
         function setViewMode(mode) {
             currentView = mode;
             const isGrid = mode === 'grid';
-            if (btnViewGrid && btnViewList) {
+            const isList = mode === 'list';
+            const isMap = mode === 'map';
+
+            if (isGrid) preferDesktopGrid = true;
+            if (isList && !mediaQuery.matches) preferDesktopGrid = false;
+
+            if (btnViewGrid) {
                 btnViewGrid.classList.toggle('active', isGrid);
-                btnViewList.classList.toggle('active', !isGrid);
                 btnViewGrid.setAttribute('aria-pressed', String(isGrid));
-                btnViewList.setAttribute('aria-pressed', String(!isGrid));
             }
-            resultsContainer.className = isGrid ? 'results-grid' : 'results-list';
+            if (btnViewList) {
+                btnViewList.classList.toggle('active', isList);
+                btnViewList.setAttribute('aria-pressed', String(isList));
+            }
+            if (btnViewMap) {
+                btnViewMap.classList.toggle('active', isMap);
+                btnViewMap.setAttribute('aria-pressed', String(isMap));
+            }
+
+            resultsContainer.classList.toggle('hidden', isMap);
+            if (!isMap) {
+                resultsContainer.className = isGrid ? 'results-grid' : 'results-list';
+            }
+            if (mapSection) {
+                mapSection.classList.toggle('hidden', !isMap || !hasAttemptedSearch);
+            }
+
+            if (hasAttemptedSearch) {
+                applyFilters();
+            }
+
+            if (isMap && leafletMap) {
+                requestAnimationFrame(() => {
+                    leafletMap.invalidateSize();
+                });
+            }
         }
 
         function updateViewForDevice() {
-            if (mediaQuery.matches) {
-                setViewMode('list');
-            } else {
-                const preferGrid = btnViewGrid ? btnViewGrid.classList.contains('active') : true;
-                setViewMode(preferGrid ? 'grid' : 'list');
-            }
+            const nextView = resolveViewModeForResize(currentView, mediaQuery.matches, preferDesktopGrid);
+            setViewMode(nextView);
         }
 
         function readNumericFilter(input, fallbackValue) {
@@ -939,15 +1017,132 @@
             resultsContainer.replaceChildren(...cards);
         }
 
+        function renderMap(stations, totalMatches, maxDistanceKm) {
+            if (!mapSection) return;
+            resultsHeader.classList.remove('hidden');
+            resultsCount.textContent = formatResultsCountText(stations.length, totalMatches, currentLang);
+            mapSection.classList.remove('hidden');
+
+            const map = ensureMapInitialized();
+            if (!map) return;
+
+            userLayer.clearLayers();
+            markersLayer.clearLayers();
+
+            const labels = translations[currentLang];
+            const selectedFuel = fuelTypeSelect.value;
+            const platform = detectDevicePlatform();
+
+            if (currentLocationState && Number.isFinite(currentLocationState.lat) && Number.isFinite(currentLocationState.lon)) {
+                window.L.circle([currentLocationState.lat, currentLocationState.lon], {
+                    radius: maxDistanceKm * 1000,
+                    color: '#2563eb',
+                    weight: 1.5,
+                    opacity: 0.45,
+                    fillColor: '#2563eb',
+                    fillOpacity: 0.06,
+                    interactive: false
+                }).addTo(userLayer);
+
+                const userPinEl = document.createElement('div');
+                userPinEl.className = 'user-location-pin';
+                const userIcon = window.L.divIcon({
+                    className: 'user-location-marker',
+                    html: userPinEl,
+                    iconSize: [0, 0],
+                    iconAnchor: [0, 0]
+                });
+                const userLabel = document.createElement('strong');
+                userLabel.textContent = labels.mapUserLocation;
+                window.L.marker([currentLocationState.lat, currentLocationState.lon], {
+                    icon: userIcon,
+                    title: labels.mapUserLocation,
+                    alt: labels.mapUserLocation,
+                    zIndexOffset: 250
+                }).bindPopup(userLabel).addTo(userLayer);
+            }
+
+            let cheapestPrice = Infinity;
+            const stationPrices = stations.map((station) => {
+                const price = Core.getStationMarkerPrice(station, selectedFuel);
+                if (price !== null && price < cheapestPrice) {
+                    cheapestPrice = price;
+                }
+                return price;
+            });
+
+            stations.forEach((station, index) => {
+                const price = stationPrices[index];
+                const isCheapest = price !== null && price === cheapestPrice;
+                const priceLabel = Core.formatMarkerPriceLabel(price, currentLang);
+                const pinEl = createMarkerPinElement(document, priceLabel, { isCheapest });
+                const icon = window.L.divIcon({
+                    className: 'map-price-marker',
+                    html: pinEl,
+                    iconSize: [0, 0],
+                    iconAnchor: [0, 0],
+                    popupAnchor: [0, -18]
+                });
+
+                const popupEl = createStationPopupElement(document, station, {
+                    lang: currentLang,
+                    selectedFuel,
+                    labels,
+                    platform,
+                    onNavigate: handleNavigationClick
+                });
+
+                const stationTitle = station.name || labels.unknownStation || '';
+                window.L.marker([station.lat, station.lon], {
+                    icon,
+                    title: stationTitle,
+                    alt: `${stationTitle} — ${priceLabel}`,
+                    zIndexOffset: isCheapest ? 600 : 0
+                }).bindPopup(popupEl, {
+                    maxWidth: 280,
+                    autoPanPaddingTopLeft: [16, 16],
+                    autoPanPaddingBottomRight: [16, 56]
+                }).addTo(markersLayer);
+            });
+
+            const bounds = Core.computeMapBounds(currentLocationState, stations);
+            const boundsKey = bounds
+                ? `${maxDistanceKm}|${bounds.center[0].toFixed(4)},${bounds.center[1].toFixed(4)}|${bounds.points.length}|${bounds.points.map((p) => `${p[0].toFixed(4)},${p[1].toFixed(4)}`).join(';')}`
+                : '';
+
+            requestAnimationFrame(() => {
+                map.invalidateSize();
+                if (!bounds || boundsKey === lastMapBoundsKey) return;
+                lastMapBoundsKey = boundsKey;
+                if (bounds.points.length > 1) {
+                    map.fitBounds(window.L.latLngBounds(bounds.points), {
+                        padding: [36, 36],
+                        maxZoom: 15
+                    });
+                } else {
+                    map.setView(bounds.center, 14);
+                }
+            });
+        }
+
         function applyFilters() {
+            const maxDistance = readNumericFilter(maxDistanceInput, 15);
+            const limit = currentView === 'map' ? DEFAULT_MAP_LIMIT : DEFAULT_RESULTS_LIMIT;
             const { totalMatches, items } = Core.filterAndSortStations(allStations, {
                 fuelType: fuelTypeSelect.value,
-                maxDistance: readNumericFilter(maxDistanceInput, 15),
+                maxDistance,
                 maxPrice: readNumericFilter(maxPriceInput, 2.0),
                 sortBy: sortBySelect.value,
-                limit: DEFAULT_RESULTS_LIMIT
+                limit
             });
-            renderStations(items, totalMatches);
+
+            if (currentView === 'map') {
+                renderMap(items, totalMatches, maxDistance);
+            } else {
+                if (mapSection) mapSection.classList.add('hidden');
+                resultsContainer.classList.remove('hidden');
+                renderStations(items, totalMatches);
+            }
         }
 
         function requestPosition(options) {
@@ -1118,6 +1313,11 @@
             });
             btnViewList.addEventListener('click', () => {
                 if (currentView !== 'list') setViewMode('list');
+            });
+        }
+        if (btnViewMap) {
+            btnViewMap.addEventListener('click', () => {
+                if (currentView !== 'map') setViewMode('map');
             });
         }
 

@@ -3,9 +3,24 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
     <title>Fuelier</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⛽</text></svg>">
+    <link
+        rel="stylesheet"
+        href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H"
+        crossorigin="anonymous"
+        referrerpolicy="no-referrer"
+    >
     <link rel="stylesheet" href="styles.css">
+    <script
+        src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH"
+        crossorigin="anonymous"
+        referrerpolicy="no-referrer"
+        defer
+    ></script>
     <script src="fuelier-core.js" defer></script>
     <script src="app.js" defer></script>
 </head>
@@ -73,11 +88,19 @@
                 <button id="btn-view-list" type="button" class="btn-toggle" title="Vista lista" aria-pressed="false" data-i18n="btn-view-list">
                     ☰ Lista
                 </button>
+                <button id="btn-view-map" type="button" class="btn-toggle" title="Vista mapa" aria-pressed="false" data-i18n="btn-view-map">
+                    🗺️ Mapa
+                </button>
             </div>
         </div>
 
         <section id="results" class="results-grid" aria-live="polite">
             <!-- Las tarjetas de las gasolineras se inyectarán aquí -->
+        </section>
+
+        <section id="map-section" class="map-section hidden" aria-label="Mapa de gasolineras">
+            <div id="map-error" class="map-error hidden" role="alert"></div>
+            <div id="stations-map" class="stations-map" aria-label="Mapa interactivo de gasolineras"></div>
         </section>
     </main>
 </body>
